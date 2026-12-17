@@ -1,0 +1,55 @@
+# Runs the cores without a Pocket: sim/ builds core_top with Verilator (the VHDL parts go
+# through GHDL), with models of the memory chips and of the Pocket's side of the bridge, and
+# plays scenarios (sim/tests). Screenshots, sound, the link log and the saves read back are in
+# the artifact of each scenario; the job summary says what was checked.
+name: Simulate
+
+on:
+  push:
+    branches: [main, master, 'claude/**', 'build/**']
+    paths: ['src/**', 'pkg/**', 'sim/**', '.github/workflows/sim.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sim-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  scenario:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        scenario: [link, acid2]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Verilator and GHDL
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq verilator ghdl zlib1g-dev
+          verilator --version
+          ghdl --version | head -1
+      - name: Run scenario ${{ matrix.scenario }}
+        run: python3 sim/run.py sim/tests/${{ matrix.scenario }}/scenario.json --out sim-out
+      - name: Summary
+        if: always()
+        run: |
+          if [ -f sim-out/summary.md ]; then cat sim-out/summary.md >> "$GITHUB_STEP_SUMMARY"; fi
+          if [ -f sim-out/build.log ]; then grep -E '^%Error|error:' sim-out/build.log | head -40 || true; fi
+          if [ -f sim-out/link.log ]; then echo "link.log:"; head -40 sim-out/link.log; fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: sim-${{ matrix.scenario }}
+          path: |
+            sim-out/*.png
+            sim-out/*.log
+            sim-out/*.wav
+            sim-out/*.sav
+            sim-out/*.md
+            sim-out/plan.txt
+          if-no-files-found: ignore
