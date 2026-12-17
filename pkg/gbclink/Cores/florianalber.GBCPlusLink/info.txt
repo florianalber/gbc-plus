@@ -14,7 +14,11 @@ named after game 1 (the Pocket names every save after the first slot).
 To trade with an existing save of game 2, copy it to that name first
 and copy it back afterwards. Keep a backup of both saves.
 
-Not in this core: Memories, Sleep, Rewind, Super Game Boy,
-cartridges, the link port. Saves larger than 32 KiB are not supported.
+A cartridge in the slot can be game 1 ("Play Cartridge"): its save
+stays on the cartridge and changes there, so a trade is real. Game 2 is
+always a file.
+
+Not in this core: Memories, Sleep, Rewind, Super Game Boy, the link
+port. Saves larger than 32 KiB are not supported.
 
 Based on openfpga-GBC by budude2 and Gameboy_MiSTer.

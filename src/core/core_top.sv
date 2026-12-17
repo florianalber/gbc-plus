@@ -3,8 +3,9 @@
 `define isgbc 1
 // Link variant ("GBC Plus Link"): two Game Boy Colors in one FPGA, their link ports wired to
 // each other. Full screen shows one of them, the left trigger switches; picture, sound and the
-// buttons of the Pocket follow. Not in this variant: Memories, Sleep, Rewind, Fast Forward,
-// Super Game Boy, physical cartridges. The build workflow removes the "//" for this variant.
+// buttons of the Pocket follow. Not in this variant: Memories, Sleep, Rewind,
+// Super Game Boy. A physical cartridge can be the first Game Boy (its save stays on the
+// cartridge, no SD backup). The build workflow removes the "//" for this variant.
 //`define link2p
 
 module core_top (
@@ -557,6 +558,7 @@ always_comb begin
 `ifdef link2p
   sgb_en         = 0;
   rewind_en      = 0;
+  cart_backup_en = 0;                   // 0x3xxxxxxx belongs to the second save file here
   pip_en         = run_settings_s[14];  // small picture of the other Game Boy
 `endif
 end
@@ -1303,7 +1305,7 @@ wire lcd_vsync;
 wire DMA_on;
 
 `ifdef link2p
-wire reset = (~reset_n_s | (external_reset_s & loading_done) | cart_download | cart2_download | boot_download);
+wire reset = (~reset_n_s | (external_reset_s & loading_done) | cart_download | cart2_download | boot_download | (cart_physical_mode & ~cart_dumped));
 `else
 wire reset = (~reset_n_s | (external_reset_s & loading_done) | cart_download | boot_download | (cart_physical_mode & (~cart_dumped | backup_req)));
 `endif
