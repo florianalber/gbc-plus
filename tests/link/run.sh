@@ -9,3 +9,6 @@ grep -q '^PASS' /tmp/tb_link_rom.log
 iverilog -g2012 -o /tmp/tb_link_pair tb_link_pair.sv ../../src/gb/link.v
 vvp /tmp/tb_link_pair | grep -E "^(ok|FAIL|PASS|bad)" | tee /tmp/tb_link_pair.log
 grep -q '^PASS' /tmp/tb_link_pair.log
+iverilog -g2012 -o /tmp/tb_link_pip tb_link_pip.sv ../../src/gb/link_pip.sv
+vvp /tmp/tb_link_pip | grep -E "^(ok|FAIL|PASS|bad)" | tee /tmp/tb_link_pip.log
+grep -q '^PASS' /tmp/tb_link_pip.log

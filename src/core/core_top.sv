@@ -556,8 +556,8 @@ always_comb begin
   cart_protect   = run_settings_s[11];  // physical cartridge: no writes to its save RAM
 `ifdef link2p
   sgb_en         = 0;
-  ff_en          = 0;
   rewind_en      = 0;
+  pip_en         = run_settings_s[14];  // small picture of the other Game Boy
 `endif
 end
 
@@ -882,6 +882,7 @@ logic        lcd2_clkena, lcd2_on, lcd2_vsync;
 logic [14:0] lcd2_data;
 logic [1:0]  lcd2_data_gb, lcd2_mode;
 logic        loading_done2;
+logic        pip_en, rom2_pending, DMA2_on;
 `endif
 
 always_comb begin
@@ -1472,8 +1473,39 @@ wire ce_pix;
 wire [8:0] h_cnt, v_cnt;
 wire h_end;
 
+`ifdef link2p
+// the other Game Boy, scaled down for the small picture in the corner
+wire        pip_wr;
+wire [12:0] pip_waddr;
+wire [14:0] pip_wdata;
+
+link_pip link_pip
+(
+  .clk        ( clk_sys                              ),
+  .ce         ( ce_cpu                               ),
+  .lcd_on     ( view2 ? lcd_on     : lcd2_on         ),
+  .lcd_clkena ( view2 ? lcd_clkena : lcd2_clkena     ),
+  .lcd_mode   ( view2 ? lcd_mode   : lcd2_mode       ),
+  .lcd_data   ( view2 ? lcd_data   : lcd2_data       ),
+  .wr         ( pip_wr                               ),
+  .waddr      ( pip_waddr                            ),
+  .wdata      ( pip_wdata                            )
+);
+
+lcd #(.PIP(1)) lcd
+(
+  .pip_en         ( pip_en                  ),
+  .pip_wr         ( pip_wr                  ),
+  .pip_waddr      ( pip_waddr               ),
+  .pip_wdata      ( pip_wdata               ),
+`else
 lcd lcd
 (
+  .pip_en         ( 1'b0                    ),
+  .pip_wr         ( 1'b0                    ),
+  .pip_waddr      ( 13'd0                   ),
+  .pip_wdata      ( 15'd0                   ),
+`endif
   // serial interface
   .clk_sys        ( clk_sys                 ),
   .ce             ( ce_cpu                  ),
@@ -1654,7 +1686,7 @@ gb gb2
   .lcd_on                 ( lcd2_on                 ),
   .lcd_vsync              ( lcd2_vsync              ),
   .speed                  ( speed2                  ),
-  .DMA_on                 (                         ),
+  .DMA_on                 ( DMA2_on                 ),
   // the link cable: each side hears the other's clock and data
   .sc_int_clock2          ( sc2_int_clock_out       ),
   .serial_clk_in          ( ser_clk_out             ),
@@ -1752,6 +1784,7 @@ link_rom rom2
   .ioctl_dout   ( ioctl_dout      ),
   .addr         ( mbc2_addr       ),
   .dout         ( rom2_do         ),
+  .pending      ( rom2_pending    ),
 
   .cram_a       ( cram0_a         ),
   .cram_dq      ( cram0_dq        ),
@@ -1912,7 +1945,13 @@ speedcontrol speedcontrol
   .speedsel    ( ff_speed             ),
   .cart_act    ( cart_act             ),
   .slow_act    ( cart_access          ),
+`ifdef link2p
+  // fast forward runs both Game Boys: it waits for the second one's ROM and stops for its HDMA too
+  .hold        ( rom2_pending         ),
+  .DMA_on      ( DMA_on | DMA2_on     ),
+`else
   .DMA_on      ( DMA_on               ),
+`endif
   .ce          ( ce_cpu               ),
   .ce_2x       ( ce_cpu2x             ),
   .refresh     ( sdram_refresh_force  ),

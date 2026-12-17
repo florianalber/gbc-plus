@@ -24,13 +24,14 @@ module tb;
   reg  [15:0] ioctl_dout = 0;
   reg  [22:0] addr = 0;
   wire [7:0]  dout;
+  wire        pending;
 
   wire [21:16] cram_a;
   wire [15:0]  cram_dq;
   wire cram_clk, cram_adv_n, cram_cre, cram_ce0_n, cram_ce1_n, cram_oe_n, cram_we_n, cram_ub_n, cram_lb_n;
 
   link_rom dut (.clk(clk), .download(download), .ioctl_wr(ioctl_wr), .ioctl_addr(ioctl_addr),
-                .ioctl_dout(ioctl_dout), .addr(addr), .dout(dout),
+                .ioctl_dout(ioctl_dout), .addr(addr), .dout(dout), .pending(pending),
                 .cram_a(cram_a), .cram_dq(cram_dq), .cram_wait(1'b0), .cram_clk(cram_clk),
                 .cram_adv_n(cram_adv_n), .cram_cre(cram_cre), .cram_ce0_n(cram_ce0_n),
                 .cram_ce1_n(cram_ce1_n), .cram_oe_n(cram_oe_n), .cram_we_n(cram_we_n),
@@ -62,10 +63,12 @@ module tb;
   task read_byte(input [22:0] a);
     integer k;
     begin
-      @(posedge clk); #1; addr = a;
+      @(posedge clk); #1; addr = a; #1;
       n = 0;
       for (k = 1; k <= 12; k = k + 1) begin
         if (dout !== pat(a)) n = k;
+        // fast forward steps when pending is low: the byte has to be right then
+        if (!pending && dout !== pat(a)) begin fails = fails + 1; $display("bad   addr %h: not pending, but %h", a, dout); end
         @(posedge clk); #1;
       end
       checks = checks + 1;

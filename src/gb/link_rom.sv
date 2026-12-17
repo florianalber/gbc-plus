@@ -15,6 +15,7 @@ module link_rom (
 
   input  wire [22:0] addr,         // byte address from the mapper
   output wire [7:0]  dout,
+  output wire        pending,      // the byte at addr is not there yet (fast forward waits for it)
 
   output wire [21:16] cram_a,
   inout  wire [15:0]  cram_dq,
@@ -59,7 +60,8 @@ module link_rom (
     end
   end
 
-  assign dout = addr[0] ? q[15:8] : q[7:0];
+  assign dout    = addr[0] ? q[15:8] : q[7:0];
+  assign pending = ~download & (busy | ~rd_valid | (want != rd_addr));
 
   psram #(
     .CLOCK_SPEED ( 33.55443 )
