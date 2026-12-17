@@ -754,6 +754,7 @@ set_global_assignment -name SYSTEMVERILOG_FILE gb/psram.sv
 set_global_assignment -name SYSTEMVERILOG_FILE gb/rewind_ctrl.sv
 set_global_assignment -name SYSTEMVERILOG_FILE gb/cart_bus.sv
 set_global_assignment -name SYSTEMVERILOG_FILE gb/cart_backup.sv
+set_global_assignment -name SYSTEMVERILOG_FILE gb/load_bar.sv
 set_global_assignment -name SYSTEMVERILOG_FILE gb/data_loader.sv
 set_global_assignment -name SYSTEMVERILOG_FILE gb/sound_i2s.sv
 set_global_assignment -name SYSTEMVERILOG_FILE gb/sync_fifo.sv

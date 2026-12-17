@@ -1,0 +1,1 @@
+GBC Plus: fork of budude2's openfpga-GBC (port of the MiSTer Gameboy core, created by the MiSTer community) with fixed 2x/3x fast forward, rewind, and physical cartridges that run from a ROM copy with a backup of the save on the SD card.

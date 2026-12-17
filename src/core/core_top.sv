@@ -503,6 +503,7 @@ logic [15:0] dump_dout, bm_a;
 logic [7:0]  bm_dout;
 logic [8:0]  dump_bank;
 logic [9:0]  dump_banks;
+logic [7:0]  dump_frac;
 logic        bm_cs_n, bm_ram_wr;
 logic [15:0] bm_ram_waddr, bm_ram_wdata;
 logic [17:0] cart_ram_bytes;
@@ -513,6 +514,7 @@ logic [7:0]  sh_en, sh_bank, sh_mode;   // last values the game wrote to the RAM
 logic [23:0] ss_cartbus;
 logic [63:0] ss_cartbus_dout;
 logic [23:0] cart_save_cnt;
+logic [26:0] cart_hold_cnt = 0;
 logic        dl_wr;
 logic [24:0] dl_addr;
 logic [15:0] dl_dout;
@@ -712,6 +714,7 @@ save_handler save_handler
     .apf_save   ( apf_ss_save                       ),
     .apf_load   ( apf_ss_load                       ),
     .apf_active ( apf_ss_active                     ),
+    .apf_save_hold ( cart_save_hold                 ),
     .apf_busy   ( apf_ss_busy                       ),
     .apf_req    ( apf_ss_req                        ),
     .apf_dout   ( apf_ss_dout                       ),
@@ -959,6 +962,7 @@ cart_bus cart_bus
   .dump_done    ( dump_done       ),
   .dump_bank    ( dump_bank       ),
   .dump_banks   ( dump_banks      ),
+  .dump_frac    ( dump_frac       ),
 
   .copy_ram     ( cart_backup_en  ),
   .ram_wr       ( bm_ram_wr       ),
@@ -990,7 +994,7 @@ cart_bus cart_bus
 // SD backup: the copy of the cartridge's RAM sits in the emulated mapper's RAM (written through
 // its save file port below); the Pocket then reads it at 0x2xxxxxxx into a file of its own.
 // The game starts when that is done.
-localparam BACKUP_PREFIX = `isgbc ? "/Saves/gbc/budude2.GBC/" : "/Saves/gb/budude2.GB/";
+localparam BACKUP_PREFIX = `isgbc ? "/Saves/gbc/florianalber.GBCPlus/" : "/Saves/gb/florianalber.GBPlus/";
 
 logic backup_req_74;
 synch_3 s13 (backup_req,      backup_req_74,     clk_74a);
@@ -1067,12 +1071,17 @@ always_ff @(posedge clk_sys) begin : cart_dump_ctrl
 
   if (cart_physical_mode && cart_dumped && ((reset_1 && !reset) || load_1)) replay_start <= 1;
 
+  // a Memory or Sleep save waits for the same window, but for two seconds at most
+  if (!cart_save_busy)        cart_hold_cnt <= 0;
+  else if (!cart_hold_cnt[26]) cart_hold_cnt <= cart_hold_cnt + 1'd1;
+
   // about half a second after the game last wrote to the cartridge's RAM: Rewind waits
   if (cart_physical_mode && cart_write_access && cart_is_cram) cart_save_cnt <= '1;
   else if (cart_save_cnt != 0) cart_save_cnt <= cart_save_cnt - 1'd1;
 end
 
 wire cart_save_busy = (cart_save_cnt != 0);
+wire cart_save_hold = cart_physical_mode & cart_save_busy & ~cart_hold_cnt[26];
 
 assign cart_tran_pin30       = 1'b0;
 assign cart_tran_pin30_dir   = 1'b0;
@@ -1489,6 +1498,19 @@ reg de_prev;
 
 wire de = ~(h_blank || v_blank);
 
+// physical cartridge: black picture with a progress bar until the game starts
+wire load_on_v, load_bar_px;
+synch_3 s15 (cart_physical_mode & (~cart_dumped | backup_req), load_on_v, clk_vid);
+
+load_bar load_bar
+(
+  .clk  ( clk_vid       ),
+  .de   ( video_de_reg  ),
+  .vs   ( video_vs_reg  ),
+  .frac ( dump_frac     ),
+  .bar  ( load_bar_px   )
+);
+
 always_ff @(posedge clk_vid) begin
   video_hs_reg  <= 0;
   video_de_reg  <= 0;
@@ -1543,7 +1565,9 @@ always_comb begin
       video_rgb[2:0]   = 0;
     end
   end else begin
-    if (bw_en) begin
+    if (load_on_v) begin
+      video_rgb = load_bar_px ? 24'hFFFFFF : 24'h0;
+    end else if (bw_en) begin
       video_rgb = {lum, lum, lum};
     end else begin
       video_rgb = video_rgb_reg;

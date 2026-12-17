@@ -9,7 +9,7 @@
 //
 //   <PREFIX><title, 11 characters>_<header checksum>_<ring>.sav
 //
-// for example /Saves/gbc/budude2.GBC/POKEMON_YEL_1A2B_3.sav. "ring" is a
+// for example /Saves/gbc/florianalber.GBCPlus/POKEMON_YEL_1A2B_3.sav. "ring" is a
 // digit 0-7 taken from the clock, so a cartridge keeps up to eight backups
 // and a broken save cannot overwrite all of them at once.
 //
@@ -18,7 +18,7 @@
 `default_nettype none
 
 module cart_backup #(
-    parameter         PREFIX   = "/Saves/gbc/budude2.GBC/",
+    parameter         PREFIX   = "/Saves/gbc/florianalber.GBCPlus/",
     parameter [15:0]  SLOT_ID  = 16'd20,
     parameter [31:0]  DATA_ADDR = 32'h20000000,  // bridge address the save memory is read at
     parameter integer TIMEOUT_BITS = 28          // gives up after 2^TIMEOUT_BITS clocks (3.6 s)

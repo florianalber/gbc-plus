@@ -45,9 +45,9 @@ module tb;
   integer nwords [0:2];
   generate for (g = 0; g < 3; g = g + 1) begin : c
     wire [15:0] a; wire rd_n, wr_n, cs_n, oe, wr, busy; wire rwr; wire [15:0] rwa, rwd; wire [17:0] rbytes; wire [87:0] title; wire [15:0] cks; wire [7:0] dout, din; wire [24:0] wa; wire [15:0] wd;
-    wire [8:0] bank; wire [9:0] banks;
+    wire [8:0] bank; wire [9:0] banks; wire [7:0] frac;
     cart_bus #(.CYCLE(g ? 8 : 24), .SAMPLE(g ? 6 : 20), .WR_LO(g ? 1 : 4), .WR_HI(g ? 4 : 16)) dut (.clk(clk), .dump_start(start[g]), .dump_active(active[g]), .dump_done(done[g]), .dump_bank(bank),
-      .dump_banks(banks), .copy_ram(1'b1), .ram_wr(rwr), .ram_waddr(rwa), .ram_wdata(rwd), .ram_bytes(rbytes), .title(title), .checksum(cks), .replay_start(replay), .replay_en(8'h0A), .replay_bank(8'h03), .replay_mode(8'h01), .busy(busy),
+      .dump_banks(banks), .dump_frac(frac), .copy_ram(1'b1), .ram_wr(rwr), .ram_waddr(rwa), .ram_wdata(rwd), .ram_bytes(rbytes), .title(title), .checksum(cks), .replay_start(replay), .replay_en(8'h0A), .replay_bank(8'h03), .replay_mode(8'h01), .busy(busy),
       .bus_a(a), .bus_rd_n(rd_n), .bus_wr_n(wr_n), .bus_cs_n(cs_n), .bus_dout(dout), .bus_dout_en(oe), .bus_din(din),
       .ioctl_wr(wr), .ioctl_addr(wa), .ioctl_dout(wd));
     wire [7:0] dq = oe ? dout : 8'hzz;
@@ -83,6 +83,7 @@ module tb;
     check(c[1].n == 1048576, "MBC1: 2 MiB dumped, banks 0x20/0x40/0x60 through mode 1");
     check(c[2].n == 4194304, "MBC5: 8 MiB dumped, 9 bit bank number");
     check(errors == 0, "every word matches the cartridge");
+    check(c[0].frac == 8'hFF && c[1].frac == 8'hFF && c[2].frac == 8'hFF, "progress ends at full");
     check(c[0].rn == 0 && c[0].rbytes == 0, "ROM only: no RAM copied");
     check(c[1].rn == 16384 && c[1].rbytes == 32768,  "MBC1: 32 KiB of RAM copied, banks through mode 1");
     check(c[2].rn == 65536 && c[2].rbytes == 131072, "MBC5: 128 KiB of RAM copied");
