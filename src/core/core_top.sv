@@ -1,9 +1,11 @@
 `default_nettype none
 
 `define isgbc 1
-// MEASUREMENT SPIKE (not playable): a second Game Boy in the same FPGA, link ports crossed.
-// It only answers what a second instance costs in ALMs and RAM blocks.
-`define link2p
+// Link variant ("GBC Plus Link"): two Game Boy Colors in one FPGA, their link ports wired to
+// each other. Full screen shows one of them, the left trigger switches; picture, sound and the
+// buttons of the Pocket follow. Not in this variant: Memories, Sleep, Rewind, Fast Forward,
+// Super Game Boy, physical cartridges. The build workflow removes the "//" for this variant.
+//`define link2p
 
 module core_top (
 
@@ -282,7 +284,11 @@ wire     [31:0] rtc_date_bcd;
 wire     [31:0] rtc_time_bcd;
 wire            rtc_valid;
 
+`ifdef link2p
+wire            savestate_supported   = 0; // a Memory would hold one of the two Game Boys only
+`else
 wire            savestate_supported   = 1;
+`endif
 wire    [31:0]  savestate_addr        = 32'h40000000;
 wire    [31:0]  savestate_size        = 49968 + cart_ram_size_bytes; // 32768 + 16384 + 160 + 128 + 528 + cart_ram_size_bytes
 wire    [31:0]  savestate_maxloadsize = savestate_size;
@@ -444,6 +450,9 @@ end
 always_comb begin
   casex(bridge_addr)
     32'h2xxxxxxx: begin bridge_rd_data = save_rd_data;                end
+`ifdef link2p
+    32'h3xxxxxxx: begin bridge_rd_data = save2_rd_data;               end
+`endif
     32'h4xxxxxxx: begin bridge_rd_data = save_state_bridge_read_data; end
     32'hF8xxxxxx: begin bridge_rd_data = cmd_bridge_rd_data;          end
     32'hF1000000: begin bridge_rd_data = int_bridge_read_data;        end
@@ -534,6 +543,11 @@ always_comb begin
   ff_latch_en    = run_settings_s[10];  // a short tap keeps fast forward on
   rewind_en      = run_settings_s[12];  // rewind on the left trigger
   cart_protect   = run_settings_s[11];  // physical cartridge: no writes to its save RAM
+`ifdef link2p
+  sgb_en         = 0;
+  ff_en          = 0;
+  rewind_en      = 0;
+`endif
 end
 
 mf_pllbase mp1
@@ -571,6 +585,25 @@ logic bk_wr, bk_rd, bk_rtc_wr, loading_done;
 logic [16:0] bk_addr;
 logic [15:0] bk_data, bk_q;
 logic [31:0] save_rd_data, loaded_save_size;
+logic [9:0]  dt1_addr;
+logic        dt1_wren;
+logic [31:0] dt1_data;
+`ifdef link2p
+// two save slots take turns at the one port of the data table
+logic [9:0]  dt2_addr;
+logic        dt2_wren;
+logic [31:0] dt2_data;
+logic [31:0] save2_rd_data;
+reg dt_sel;
+always_ff @(posedge clk_74a) dt_sel <= ~dt_sel;
+assign datatable_addr = dt_sel ? dt2_addr : dt1_addr;
+assign datatable_wren = dt_sel ? dt2_wren : dt1_wren;
+assign datatable_data = dt_sel ? dt2_data : dt1_data;
+`else
+assign datatable_addr = dt1_addr;
+assign datatable_wren = dt1_wren;
+assign datatable_data = dt1_data;
+`endif
 
 save_handler save_handler
 (
@@ -587,9 +620,9 @@ save_handler save_handler
   .bridge_wr_data       ( bridge_wr_data                  ),
   .bridge_rd_data       ( save_rd_data                    ),
 
-  .datatable_addr       ( datatable_addr                  ),
-  .datatable_wren       ( datatable_wren                  ),
-  .datatable_data       ( datatable_data                  ),
+  .datatable_addr       ( dt1_addr                        ),
+  .datatable_wren       ( dt1_wren                        ),
+  .datatable_data       ( dt1_data                        ),
   .datatable_q          ( datatable_q                     ),
 
   .bk_wr                ( bk_wr                           ),
@@ -720,6 +753,7 @@ save_handler save_handler
     .ps_rdata   ( rw_chip ? rw_rdata1  : rw_rdata0  )
   );
 
+`ifndef link2p
   psram #(
     .CLOCK_SPEED ( 33.55443 )
   ) rewind_ram0 (
@@ -777,6 +811,23 @@ save_handler save_handler
     .cram_ub_n       ( cram1_ub_n           ),
     .cram_lb_n       ( cram1_lb_n           )
   );
+`else
+  // no Rewind in the link variant: PSRAM chip 0 holds the ROM of the second Game Boy
+  assign {rw_busy0, rw_busy1, rw_ravail0, rw_ravail1} = 4'd0;
+  assign rw_rdata0 = 16'd0;
+  assign rw_rdata1 = 16'd0;
+  assign cram1_a      = 6'd0;
+  assign cram1_dq     = {16{1'bZ}};
+  assign cram1_clk    = 1'b0;
+  assign cram1_adv_n  = 1'b1;
+  assign cram1_cre    = 1'b0;
+  assign cram1_ce0_n  = 1'b1;
+  assign cram1_ce1_n  = 1'b1;
+  assign cram1_oe_n   = 1'b1;
+  assign cram1_we_n   = 1'b1;
+  assign cram1_ub_n   = 1'b1;
+  assign cram1_lb_n   = 1'b1;
+`endif
 
   wire [31:0] cart_ram_size_bytes;
 
@@ -811,9 +862,21 @@ logic cart_physical_mode, rumble_cart_wr, rumble_cart_rumble;
 logic cart_oe_backend, cart_phi, cart_speed_prev;
 logic [7:0] cart_do_backend;
 logic [5:0] cart_phi_counter;
+`ifdef link2p
+logic        cart2_download;
+logic        view2 = 0;          // 0: the Pocket shows and plays the first Game Boy, 1: the second
+logic [15:0] GB2_AUDIO_L, GB2_AUDIO_R;
+logic        lcd2_clkena, lcd2_on, lcd2_vsync;
+logic [14:0] lcd2_data;
+logic [1:0]  lcd2_data_gb, lcd2_mode;
+logic        loading_done2;
+`endif
 
 always_comb begin
   cart_download       = 0;
+`ifdef link2p
+  cart2_download      = 0;
+`endif
   sgb_border_download = 0;
   palette_download    = 0;
   cgb_boot_download   = 0;
@@ -828,6 +891,9 @@ always_comb begin
       4: begin cgb_boot_download    = 1'b1; end
       5: begin dmg_boot_download    = 1'b1; end
       6: begin sgb_boot_download    = 1'b1; end
+`ifdef link2p
+      7: begin cart2_download       = 1'b1; end
+`endif
     endcase
   end
 
@@ -870,33 +936,16 @@ wire cart_phi_fall = cart_physical_mode && (cart_phi_counter == cart_phi_high_m1
 wire cart_phi_rise = cart_physical_mode && (cart_phi_counter == cart_phi_period_m1);
 
 `ifdef link2p
-localparam CRAM_AW = 14;  // 32 KiB of cartridge RAM per Game Boy
-wire [15:0] GB2_AUDIO_L, GB2_AUDIO_R;
-wire [23:0] video_rgb_gb2;
-logic [22:0] mbc2_addr;
-logic cart2_download, cart2_rd, cram2_rd, dn2_write;
-reg sd_sel2;              // the SDRAM serves the two games in turn (spike: no real schedule)
-always_ff @(posedge clk_sys) if (ce_cpu2x) sd_sel2 <= ~sd_sel2;
-wire any_download        =  cart_download | cart2_download;
-wire [22:0] sd_mbc_addr  =  sd_sel2 ? mbc2_addr : mbc_addr;
-wire  [1:0] sdram_ds     =  any_download ? 2'b11 : {sd_mbc_addr[0], ~sd_mbc_addr[0]};
-wire [15:0] sdram_do;
-wire [15:0] sdram_di     =  any_download ? ioctl_dout : 16'd0;
-wire [23:0] sdram_addr   =  cart2_download ? {2'b01, ioctl_addr[22:1]}
-                         :  cart_download  ? ioctl_addr[24:1] : {1'b0, sd_sel2, sd_mbc_addr[22:1]};
-wire sdram_oe            = ~any_download & (sd_sel2 ? (cart2_rd & ~cram2_rd) : (cart_rd & ~cram_rd));
-wire sdram_we            =  (cart_download & dn_write) | (cart2_download & dn2_write);
-reg [7:0] rom2_do;
-always_ff @(posedge clk_sys) if (sd_sel2) rom2_do <= mbc2_addr[0] ? sdram_do[15:8] : sdram_do[7:0];
+localparam CRAM_AW = 14;  // 32 KiB of cartridge RAM per Game Boy, the block RAM does not hold more
 `else
 localparam CRAM_AW = 16;
+`endif
 wire  [1:0] sdram_ds     =  cart_download ? 2'b11 : {mbc_addr[0], ~mbc_addr[0]};
 wire [15:0] sdram_do;
 wire [15:0] sdram_di     =  cart_download ? ioctl_dout : 16'd0;
 wire [23:0] sdram_addr   =  cart_download ? ioctl_addr[24:1] : {2'b00, mbc_addr[22:1]};
 wire sdram_oe            = ~cart_download & cart_rd & ~cram_rd;
 wire sdram_we            =  cart_download & dn_write;
-`endif
 wire sdram_refresh_force;
 wire sdram_autorefresh   = !ff_on;
 
@@ -1194,7 +1243,11 @@ wire lcd_vsync;
 
 wire DMA_on;
 
+`ifdef link2p
+wire reset = (~reset_n_s | (external_reset_s & loading_done) | cart_download | cart2_download | boot_download);
+`else
 wire reset = (~reset_n_s | (external_reset_s & loading_done) | cart_download | boot_download | (cart_physical_mode & ~cart_dumped));
+`endif
 wire speed;
 
 wire [15:0] GB_AUDIO_L;
@@ -1247,7 +1300,11 @@ gb gb
   .megaduck               ( 0                       ),
 
   .joy_p54                ( joy_p54                 ),
+`ifdef link2p
+  .joy_din                ( joy1_din                ),
+`else
   .joy_din                ( joy_do_sgb              ),
+`endif
 
   // interface to the "external" game cartridge
   .ext_bus_addr           ( cart_addr               ),
@@ -1326,9 +1383,8 @@ gb gb
 wire [15:0] audio_l, audio_r;
 
 `ifdef link2p
-wire show2 = cont1_key_s[6];   // spike: picture and sound of the second Game Boy while held
-assign audio_l = (fast_forward && ~ff_snd_en) ? 16'd0 : show2 ? GB2_AUDIO_L : GB_AUDIO_L;
-assign audio_r = (fast_forward && ~ff_snd_en) ? 16'd0 : show2 ? GB2_AUDIO_R : GB_AUDIO_R;
+assign audio_l = (fast_forward && ~ff_snd_en) ? 16'd0 : view2 ? GB2_AUDIO_L : GB_AUDIO_L;
+assign audio_r = (fast_forward && ~ff_snd_en) ? 16'd0 : view2 ? GB2_AUDIO_R : GB_AUDIO_R;
 `else
 assign audio_l = (fast_forward && ~ff_snd_en) ? 16'd0 : GB_AUDIO_L;
 assign audio_r = (fast_forward && ~ff_snd_en) ? 16'd0 : GB_AUDIO_R;
@@ -1358,7 +1414,7 @@ wire ce_pix;
 wire [8:0] h_cnt, v_cnt;
 wire h_end;
 
-lcd #(.VBUF(23040)) lcd
+lcd lcd
 (
   // serial interface
   .clk_sys        ( clk_sys                 ),
@@ -1435,12 +1491,22 @@ sgb sgb (
   .tint               ( tint[1] & ~bw_en              ),
   .isGBC_game         ( isGBC & isGBC_game            ),
 
+`ifdef link2p
+  // one picture: the LCD stream of the Game Boy that is on screen
+  .lcd_on             ( view2 ? lcd2_on      : lcd_on      ),
+  .lcd_clkena         ( view2 ? lcd2_clkena  : lcd_clkena  ),
+  .lcd_data           ( view2 ? lcd2_data    : lcd_data    ),
+  .lcd_data_gb        ( view2 ? lcd2_data_gb : lcd_data_gb ),
+  .lcd_mode           ( view2 ? lcd2_mode    : lcd_mode    ),
+  .lcd_vsync          ( view2 ? lcd2_vsync   : lcd_vsync   ),
+`else
   .lcd_on             ( lcd_on                        ),
   .lcd_clkena         ( lcd_clkena                    ),
   .lcd_data           ( lcd_data                      ),
   .lcd_data_gb        ( lcd_data_gb                   ),
   .lcd_mode           ( lcd_mode                      ),
   .lcd_vsync          ( lcd_vsync                     ),
+`endif
 
   .h_cnt              ( h_cnt                         ),
   .v_cnt              ( v_cnt                         ),
@@ -1462,23 +1528,38 @@ sgb sgb (
 );
 
 `ifdef link2p
-//////////////////////////// Second Game Boy (measurement spike) ////////////////////////////
-wire [14:0] cart2_addr;
-wire cart2_a15, cart2_wr, cart2_oe, nCS2, cram2_wr;
-wire [7:0] cart2_di, cart2_do, cart2_ram_size;
-wire lcd2_clkena, lcd2_on, lcd2_vsync;
-wire [14:0] lcd2_data;
-wire [1:0] lcd2_mode, joy2_p54;
-wire [7:0] j2 = joystick_1;   // {start, select, B, A, up, down, left, right}
-wire [3:0] joy2_din = ~(({4{~joy2_p54[0]}} & {j2[2], j2[3], j2[1], j2[0]})
-                      | ({4{~joy2_p54[1]}} & {j2[7], j2[6], j2[5], j2[4]}));
+//////////////////////////// Link variant: the second Game Boy ////////////////////////////
 
-always_comb cart2_download = ioctl_download && (dataslot_requestwrite_id == 7);
-wire reset2 = reset | cart2_download;
+// Left trigger: the other Game Boy comes on screen. The Pocket's buttons (controller 1) go to
+// the Game Boy on screen, a second controller on the Dock plays the other one.
+always_ff @(posedge clk_sys) begin : view_switch
+  reg trig_1;
+  trig_1 <= cont1_key_s[8];
+  if (cont1_key_s[8] & ~trig_1) view2 <= ~view2;
+end
+
+wire [1:0] joy2_p54;
+wire [7:0] pad_gb1 = view2 ? joystick_1 : joystick_0;   // {start, select, B, A, up, down, left, right}
+wire [7:0] pad_gb2 = view2 ? joystick_0 : joystick_1;
+wire [3:0] joy1_din = (~{pad_gb1[2], pad_gb1[3], pad_gb1[1], pad_gb1[0]} | {4{joy_p54[0]}})
+                    & (~{pad_gb1[7], pad_gb1[6], pad_gb1[5], pad_gb1[4]} | {4{joy_p54[1]}});
+wire [3:0] joy2_din = (~{pad_gb2[2], pad_gb2[3], pad_gb2[1], pad_gb2[0]} | {4{joy2_p54[0]}})
+                    & (~{pad_gb2[7], pad_gb2[6], pad_gb2[5], pad_gb2[4]} | {4{joy2_p54[1]}});
+
+wire [14:0] cart2_addr;
+wire [22:0] mbc2_addr;
+wire cart2_a15, cart2_rd, cart2_wr, cart2_oe, nCS2, speed2;
+wire [7:0] cart2_di, cart2_do, cart2_ram_size, rom2_do, ram2_mask_file;
+wire cart2_has_save, RTC2_inuse;
+wire [31:0] RTC2_timestampOut;
+wire [47:0] RTC2_savedtimeOut;
+wire bk2_wr, bk2_rtc_wr;
+wire [16:0] bk2_addr;
+wire [15:0] bk2_data, bk2_q;
 
 gb gb2
 (
-  .reset                  ( reset2 | ~loading_done  ),
+  .reset                  ( reset | ~loading_done2  ),
   .clk_sys                ( clk_sys                 ),
   .ce                     ( ce_cpu                  ),
   .ce_2x                  ( ce_cpu2x                ),
@@ -1510,17 +1591,19 @@ gb gb2
   .audio_no_pops          ( audio_no_pops           ),
   .lcd_clkena             ( lcd2_clkena             ),
   .lcd_data               ( lcd2_data               ),
-  .lcd_data_gb            (                         ),
+  .lcd_data_gb            ( lcd2_data_gb            ),
   .lcd_mode               ( lcd2_mode               ),
   .lcd_on                 ( lcd2_on                 ),
   .lcd_vsync              ( lcd2_vsync              ),
-  .speed                  (                         ),
+  .speed                  ( speed2                  ),
   .DMA_on                 (                         ),
+  // the link cable: each side hears the other's clock and data
   .sc_int_clock2          ( sc2_int_clock_out       ),
   .serial_clk_in          ( ser_clk_out             ),
   .serial_data_in         ( ser_data_out            ),
   .serial_clk_out         ( ser2_clk_out            ),
   .serial_data_out        ( ser2_data_out           ),
+  // no savestates
   .cart_ram_size          ( cart2_ram_size          ),
   .save_state             ( 1'b0                    ),
   .load_state             ( 1'b0                    ),
@@ -1546,11 +1629,11 @@ gb gb2
 
 cart_top #(.CRAM_AW(CRAM_AW)) cart2
 (
-  .reset                      ( reset2                  ),
+  .reset                      ( reset                   ),
   .clk_sys                    ( clk_sys                 ),
   .ce_cpu                     ( ce_cpu                  ),
   .ce_cpu2x                   ( ce_cpu2x                ),
-  .speed                      ( 1'b0                    ),
+  .speed                      ( speed2                  ),
   .megaduck                   ( 0                       ),
   .mapper_sel                 ( 0                       ),
   .cart_addr                  ( cart2_addr              ),
@@ -1562,32 +1645,32 @@ cart_top #(.CRAM_AW(CRAM_AW)) cart2
   .cart_oe                    ( cart2_oe                ),
   .nCS                        ( nCS2                    ),
   .mbc_addr                   ( mbc2_addr               ),
-  .dn_write                   ( dn2_write               ),
+  .dn_write                   (                         ),
   .cart_ready                 (                         ),
-  .cram_rd                    ( cram2_rd                ),
-  .cram_wr                    ( cram2_wr                ),
+  .cram_rd                    (                         ),
+  .cram_wr                    (                         ),
   .cart_download              ( cart2_download          ),
-  .ram_mask_file              (                         ),
+  .ram_mask_file              ( ram2_mask_file          ),
   .ram_size                   ( cart2_ram_size          ),
-  .has_save                   (                         ),
+  .has_save                   ( cart2_has_save          ),
   .isGBC_game                 (                         ),
   .isSGB_game                 (                         ),
   .ioctl_wr                   ( ioctl_wr                ),
   .ioctl_addr                 ( ioctl_addr              ),
   .ioctl_dout                 ( ioctl_dout              ),
-  .bk_wr                      ( 1'b0                    ),
-  .bk_rtc_wr                  ( 1'b0                    ),
-  .bk_addr                    ( 17'd0                   ),
-  .bk_data                    ( 16'd0                   ),
-  .bk_q                       (                         ),
+  .bk_wr                      ( bk2_wr                  ),
+  .bk_rtc_wr                  ( bk2_rtc_wr              ),
+  .bk_addr                    ( bk2_addr                ),
+  .bk_data                    ( bk2_data                ),
+  .bk_q                       ( bk2_q                   ),
   .img_size                   ( 64'd0                   ),
   .rom_di                     ( rom2_do                 ),
   .joystick_analog_0          ( 0                       ),
   .ce_32k                     ( ce_32k                  ),
   .RTC_time                   ( rtc_data_s              ),
-  .RTC_timestampOut           (                         ),
-  .RTC_savedtimeOut           (                         ),
-  .RTC_inuse                  (                         ),
+  .RTC_timestampOut           ( RTC2_timestampOut       ),
+  .RTC_savedtimeOut           ( RTC2_savedtimeOut       ),
+  .RTC_inuse                  ( RTC2_inuse              ),
   .SaveStateExt_Din           ( 64'd0                   ),
   .SaveStateExt_Adr           ( 10'd0                   ),
   .SaveStateExt_wren          ( 1'b0                    ),
@@ -1602,41 +1685,69 @@ cart_top #(.CRAM_AW(CRAM_AW)) cart2
   .rumbling                   (                         )
 );
 
-lcd #(.VBUF(23040)) lcd2
+link_rom rom2
 (
-  .clk_sys        ( clk_sys                 ),
-  .ce             ( ce_cpu                  ),
-  .lcd_clkena     ( lcd2_clkena             ),
-  .data           ( lcd2_data               ),
-  .mode           ( lcd2_mode               ),
-  .on             ( lcd2_on                 ),
-  .lcd_vs         ( lcd2_vsync              ),
-  .shadow         ( 0                       ),
-  .isGBC          ( isGBC                   ),
-  .tint           ( |tint & ~bw_en          ),
-  .inv            ( 0                       ),
-  .originalcolors ( originalcolors          ),
-  .analog_wide    ( 0                       ),
-  .pal1           ( palette[127:104]        ),
-  .pal2           ( palette[103:80]         ),
-  .pal3           ( palette[79:56]          ),
-  .pal4           ( palette[55:32]          ),
-  .sgb_border_pix ( 16'd0                   ),
-  .sgb_pal_en     ( 1'b0                    ),
-  .sgb_en         ( 1'b0                    ),
-  .sgb_freeze     ( 1'b0                    ),
-  .clk_vid        ( clk_ram                 ),
-  .hs             (                         ),
-  .vs             (                         ),
-  .hbl            (                         ),
-  .vbl            (                         ),
-  .r              ( video_rgb_gb2[23:16]    ),
-  .g              ( video_rgb_gb2[15:8]     ),
-  .b              ( video_rgb_gb2[7:0]      ),
-  .ce_pix         (                         ),
-  .h_cnt          (                         ),
-  .v_cnt          (                         ),
-  .h_end          (                         )
+  .clk          ( clk_sys         ),
+  .download     ( cart2_download  ),
+  .ioctl_wr     ( ioctl_wr        ),
+  .ioctl_addr   ( ioctl_addr      ),
+  .ioctl_dout   ( ioctl_dout      ),
+  .addr         ( mbc2_addr       ),
+  .dout         ( rom2_do         ),
+
+  .cram_a       ( cram0_a         ),
+  .cram_dq      ( cram0_dq        ),
+  .cram_wait    ( cram0_wait      ),
+  .cram_clk     ( cram0_clk       ),
+  .cram_adv_n   ( cram0_adv_n     ),
+  .cram_cre     ( cram0_cre       ),
+  .cram_ce0_n   ( cram0_ce0_n     ),
+  .cram_ce1_n   ( cram0_ce1_n     ),
+  .cram_oe_n    ( cram0_oe_n      ),
+  .cram_we_n    ( cram0_we_n      ),
+  .cram_ub_n    ( cram0_ub_n      ),
+  .cram_lb_n    ( cram0_lb_n      )
+);
+
+// second save file: bridge address 0x3xxxxxxx, fourth slot in data.json
+save_handler #(
+  .ADDR_MASK  ( 4'h3 ),
+  .SLOT_INDEX ( 3    )
+) save_handler2
+(
+  .clk_74a              ( clk_74a                          ),
+  .clk_sys              ( clk_sys                          ),
+  .reset                ( reset                            ),
+  .external_reset_s     ( external_reset_s & loading_done2 ),
+  .pll_core_locked      ( pll_core_locked                  ),
+
+  .bridge_rd            ( bridge_rd                        ),
+  .bridge_wr            ( bridge_wr                        ),
+  .bridge_endian_little ( bridge_endian_little             ),
+  .bridge_addr          ( bridge_addr                      ),
+  .bridge_wr_data       ( bridge_wr_data                   ),
+  .bridge_rd_data       ( save2_rd_data                    ),
+
+  .datatable_addr       ( dt2_addr                         ),
+  .datatable_wren       ( dt2_wren                         ),
+  .datatable_data       ( dt2_data                         ),
+  .datatable_q          ( datatable_q                      ),
+
+  .bk_wr                ( bk2_wr                           ),
+  .bk_rtc_wr            ( bk2_rtc_wr                       ),
+  .bk_addr              ( bk2_addr                         ),
+  .bk_data              ( bk2_data                         ),
+  .bk_q                 ( bk2_q                            ),
+
+  .cart_has_save        ( cart2_has_save                   ),
+  .cart_download        ( cart2_download                   ),
+  .ram_mask_file        ( ram2_mask_file                   ),
+  .RTC_timestampOut     ( RTC2_timestampOut                ),
+  .RTC_savedtimeOut     ( RTC2_savedtimeOut                ),
+  .RTC_inuse            ( RTC2_inuse                       ),
+  .RTC_valid            ( rtc_valid                        ),
+  .loaded_save_size     (                                  ),
+  .loading_done         ( loading_done2                    )
 );
 `endif
 
@@ -1667,11 +1778,7 @@ always_ff @(posedge clk_vid) begin
   if (de) begin
     video_de_reg  <= 1;
 
-`ifdef link2p
-    video_rgb_reg <= show2 ? video_rgb_gb2 : video_rgb_gb;
-`else
     video_rgb_reg <= video_rgb_gb;
-`endif
   end else if (de_prev && ~de) begin
     video_rgb_reg <= 24'h0;
   end

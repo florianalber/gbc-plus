@@ -1,4 +1,5 @@
-# Builds both cores (Game Boy and Game Boy Color, one source, macro `isgbc`)
+# Builds the cores (Game Boy, Game Boy Color and the link variant; one source, macros `isgbc`
+# and `link2p`)
 # with Quartus Prime Lite from a public image and uploads an SD card zip each.
 # The log ends with the fitter and timing summaries, so a build can be read
 # without downloading its artifacts.
@@ -32,6 +33,8 @@ jobs:
         run: tests/rewind/run.sh
       - name: Cartridge bus master
         run: tests/cart/run.sh
+      - name: Link variant, ROM of the second Game Boy
+        run: tests/link/run.sh
 
   build:
     runs-on: ubuntu-latest
@@ -40,8 +43,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { core: gbc, isgbc: 1 }
-          - { core: gb,  isgbc: 0 }
+          - { core: gbc,     isgbc: 1, link: 0 }
+          - { core: gb,      isgbc: 0, link: 0 }
+          - { core: gbclink, isgbc: 1, link: 1 }   # two Game Boy Colors wired to each other
     steps:
       - uses: actions/checkout@v4
       - name: Free disk space for the Quartus image
@@ -54,6 +58,10 @@ jobs:
         run: |
           sed -i 's/^`define isgbc .*/`define isgbc ${{ matrix.isgbc }}/' src/core/core_top.sv
           grep -n '^`define isgbc' src/core/core_top.sv
+          if [ "${{ matrix.link }}" = 1 ]; then
+            sed -i 's|^//`define link2p|`define link2p|' src/core/core_top.sv
+            grep -n '^`define link2p' src/core/core_top.sv
+          fi
       - name: Compile (${{ matrix.core }})
         run: |
           cat > ci_build.sh <<'SH'
