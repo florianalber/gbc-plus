@@ -513,6 +513,7 @@ synch_3               s10 (osnotify_adapter_play, cart_physical_mode, clk_sys);
 
 logic sgb_en, rumble_en, originalcolors, ff_snd_en, ff_en, sgb_border_en, gba_en, audio_no_pops;
 logic [1:0] ff_speed;
+logic ff_latch_en, cart_protect;
 logic [1:0] tint;
 
 always_comb begin
@@ -529,6 +530,8 @@ always_comb begin
   tint           = run_settings_s[6:5];
   audio_no_pops  = run_settings_s[7];
   ff_speed       = run_settings_s[9:8]; // 0 = 2x, 1 = 3x, 2/3 = unpaced
+  ff_latch_en    = run_settings_s[10];  // a short tap keeps fast forward on
+  cart_protect   = run_settings_s[11];  // physical cartridge: no writes to its save RAM
 end
 
 mf_pllbase mp1
@@ -721,7 +724,10 @@ reg isGBC = `isgbc;
 
 wire backend_cart_rd = ~cart_physical_mode & cart_rd;
 wire backend_cart_wr = ~cart_physical_mode & cart_wr;
-wire cart_access = cart_physical_mode & (cart_rd | cart_wr);
+// "Protect Cartridge Save": a write to the cartridge's RAM area (A000-BFFF) never reaches the
+// cartridge. Mapper registers (0000-7FFF) stay writable, the game could not bank switch otherwise.
+wire cart_wr_blocked = cart_protect & cart_wr & ~nCS & ~cart_addr[14];
+wire cart_access = cart_physical_mode & (cart_rd | cart_wr) & ~cart_wr_blocked;
 wire cart_read_access = cart_access & ~cart_wr;
 wire cart_write_access = cart_access & cart_wr;
 wire [5:0] cart_phi_period_m1 = speed ? 6'd15 : 6'd31;
@@ -1325,11 +1331,13 @@ always_ff @(posedge clk_sys) begin : ffwd
   if ((last_ffw & ~fastforward)) begin // 32mhz clock, 0.2 seconds
     ff_was_held <= 0;
 
-    if (ff_count < 4800000 && ~ff_was_held) begin
+    if (ff_latch_en && ff_count < 4800000 && ~ff_was_held) begin
       ff_was_held <= 1;
       ff_latch    <= 1;
     end
   end
+
+  if (~ff_latch_en) ff_latch <= 0;
 
   fast_forward <= (fastforward | ff_latch);
 end
