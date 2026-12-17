@@ -30,6 +30,8 @@ jobs:
         run: sudo apt-get update -qq && sudo apt-get install -y -qq iverilog
       - name: Rewind controller
         run: tests/rewind/run.sh
+      - name: Cartridge bus master
+        run: tests/cart/run.sh
 
   build:
     runs-on: ubuntu-latest

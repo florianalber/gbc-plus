@@ -489,6 +489,25 @@ synch_3 #(.WIDTH(32)) s09 (run_settings,    run_settings_s,     clk_sys);
 synch_3               s10 (osnotify_adapter_play, cart_physical_mode, clk_sys);
 logic inmenu_s;
 synch_3               s11 (osnotify_inmenu,       inmenu_s,           clk_sys);
+logic ioctl_download_s;
+
+// physical cartridge, see the section further down
+logic        dump_start, dump_active, dump_done;
+logic        cart_dumped = 0, cart_dump_seen = 0;
+logic        dump_wr, bm_busy, bm_rd_n, bm_wr_n, bm_dout_en, replay_start;
+logic [24:0] dump_addr;
+logic [15:0] dump_dout, bm_a;
+logic [7:0]  bm_dout;
+logic [8:0]  dump_bank;
+logic [9:0]  dump_banks;
+logic [7:0]  sh_en, sh_bank, sh_mode;   // last values the game wrote to the RAM related registers
+logic [23:0] ss_cartbus;
+logic [63:0] ss_cartbus_dout;
+logic [23:0] cart_save_cnt;
+logic        dl_wr;
+logic [24:0] dl_addr;
+logic [15:0] dl_dout;
+synch_3               s12 (ioctl_download,        ioctl_download_s,   clk_sys);
 
 logic sgb_en, rumble_en, originalcolors, ff_snd_en, ff_en, sgb_border_en, gba_en, audio_no_pops;
 logic [1:0] ff_speed;
@@ -540,9 +559,9 @@ data_loader #(
   .bridge_addr          ( bridge_addr           ),
   .bridge_wr_data       ( bridge_wr_data        ),
 
-  .write_en             ( ioctl_wr              ),
-  .write_addr           ( ioctl_addr            ),
-  .write_data           ( ioctl_dout            )
+  .write_en             ( dl_wr                 ),
+  .write_addr           ( dl_addr               ),
+  .write_data           ( dl_dout               )
 );
 
 logic bk_wr, bk_rd, bk_rtc_wr, loading_done;
@@ -576,7 +595,7 @@ save_handler save_handler
   .bk_data              ( bk_data                         ),
   .bk_q                 ( bk_q                            ),
 
-  .cart_has_save        ( cart_has_save                   ),
+  .cart_has_save        ( cart_has_save & ~cart_physical_mode ), // the cartridge keeps its own save
   .cart_download        ( cart_download                   ),
   .ram_mask_file        ( ram_mask_file                   ),
   .RTC_timestampOut     ( RTC_timestampOut                ),
@@ -664,9 +683,9 @@ save_handler save_handler
     .clk        ( clk_sys                           ),
     .reset      ( reset | ~loading_done             ),
 
-    .enable     ( rewind_en & ~cart_physical_mode   ),
+    .enable     ( rewind_en                         ),
     .button     ( rewind_button                     ),
-    .hold_off   ( inmenu_s                          ),
+    .hold_off   ( inmenu_s | cart_save_busy         ),
     .vsync      ( lcd_vsync                         ),
 
     .rewinding  ( rewinding                         ),
@@ -809,17 +828,37 @@ always_comb begin
     endcase
   end
 
+  // the dump of a physical cartridge looks like a ROM file download to the core
+  if (dump_active) cart_download = 1'b1;
+
   boot_download  = cgb_boot_download | dmg_boot_download | sgb_boot_download;
 end
 
 reg isGBC = `isgbc;
 
-wire backend_cart_rd = ~cart_physical_mode & cart_rd;
-wire backend_cart_wr = ~cart_physical_mode & cart_wr;
+// ROM data comes from a file (data_loader) or from the cartridge dump (cart_bus)
+assign ioctl_wr   = dump_active ? dump_wr   : dl_wr;
+assign ioctl_addr = dump_active ? dump_addr : dl_addr;
+assign ioctl_dout = dump_active ? dump_dout : dl_dout;
+
+//////////////////////////// Physical cartridge ////////////////////////////
+// The ROM is copied from the cartridge into SDRAM before the game starts (cart_bus), so the
+// game runs through the emulated mapper like a ROM file: Memories, Rewind and Fast Forward
+// work. The cartridge's RAM (and RTC) stays live: reads of A000-BFFF come from the cartridge,
+// writes to A000-BFFF and to the mapper registers (0000-7FFF) go to the emulated mapper and
+// to the cartridge, which keeps its RAM enable and RAM bank in step.
+
+
+wire backend_cart_rd = cart_rd;
+wire backend_cart_wr = cart_wr;
+wire cart_is_cram    = ~nCS & ~cart_addr[14];           // A000-BFFF
+wire cart_is_reg_wr  = cart_wr & ~cart_a15;             // write to 0000-7FFF
+wire cart_live_sel   = (cart_rd & cart_is_cram) | (cart_wr & (cart_is_cram | cart_is_reg_wr));
+wire cart_cram_live  = cart_physical_mode & cart_rd & cart_is_cram;
 // "Protect Cartridge Save": a write to the cartridge's RAM area (A000-BFFF) never reaches the
 // cartridge. Mapper registers (0000-7FFF) stay writable, the game could not bank switch otherwise.
 wire cart_wr_blocked = cart_protect & cart_wr & ~nCS & ~cart_addr[14];
-wire cart_access = cart_physical_mode & (cart_rd | cart_wr) & ~cart_wr_blocked;
+wire cart_access = cart_physical_mode & cart_live_sel & ~cart_wr_blocked & ~bm_busy;
 wire cart_read_access = cart_access & ~cart_wr;
 wire cart_write_access = cart_access & cart_wr;
 wire [5:0] cart_phi_period_m1 = speed ? 6'd15 : 6'd31;
@@ -876,25 +915,107 @@ wire rumbling;
 wire RTC_inuse;
 
 assign cart_wait_n = 1'b1;
-assign cart_do = cart_physical_mode ? cart_tran_bank1 : cart_do_backend;
-assign cart_oe = cart_physical_mode ? cart_read_access : cart_oe_backend;
+assign cart_do = cart_cram_live ? cart_tran_bank1 : cart_do_backend;
+assign cart_oe = cart_cram_live ? 1'b1            : cart_oe_backend;
 
-assign cart_tran_bank3     = cart_access ? cart_addr[7:0] : {6'hzz, rumble_cart_rumble, 1'bz};
+assign cart_tran_bank3     = bm_busy     ? bm_a[7:0]
+                           : cart_access ? cart_addr[7:0] : {6'hzz, rumble_cart_rumble, 1'bz};
 assign cart_tran_bank3_dir = 1'b1;
 
-assign cart_tran_bank2     = cart_physical_mode ? {cart_a15, cart_addr[14:8]} : 8'hzz;
+assign cart_tran_bank2     = !cart_physical_mode ? 8'hzz
+                           : bm_busy             ? bm_a[15:8] : {cart_a15, cart_addr[14:8]};
 assign cart_tran_bank2_dir = cart_physical_mode;
 
-assign cart_tran_bank1     = cart_write_access ? cart_di : 8'hzz;
-assign cart_tran_bank1_dir = cart_write_access;
+wire cart_data_drive       = bm_busy ? bm_dout_en : cart_write_access;
+assign cart_tran_bank1     = !cart_data_drive ? 8'hzz : bm_busy ? bm_dout : cart_di;
+assign cart_tran_bank1_dir = cart_data_drive;
 
-assign cart_tran_bank0     = cart_physical_mode
-                           ? {cart_phi,
+// {PHI, /WR, /RD, /CS}
+assign cart_tran_bank0     = !cart_physical_mode ? {1'bz, rumble_cart_wr, 2'hz}
+                           : bm_busy             ? {cart_phi, bm_wr_n, bm_rd_n, 1'b1}
+                           : {cart_phi,
                               cart_access ? ~cart_wr : rumble_cart_wr,
                               cart_access ? cart_wr : 1'b1,
-                              cart_access ? nCS : 1'b1}
-                           : {1'bz, rumble_cart_wr, 2'hz};
+                              cart_access ? nCS : 1'b1};
 assign cart_tran_bank0_dir = 1'b1;
+
+cart_bus cart_bus
+(
+  .clk          ( clk_sys         ),
+
+  .dump_start   ( dump_start      ),
+  .dump_active  ( dump_active     ),
+  .dump_done    ( dump_done       ),
+  .dump_bank    ( dump_bank       ),
+  .dump_banks   ( dump_banks      ),
+
+  .replay_start ( replay_start    ),
+  .replay_en    ( sh_en           ),
+  .replay_bank  ( sh_bank         ),
+  .replay_mode  ( sh_mode         ),
+  .busy         ( bm_busy         ),
+
+  .bus_a        ( bm_a            ),
+  .bus_rd_n     ( bm_rd_n         ),
+  .bus_wr_n     ( bm_wr_n         ),
+  .bus_dout     ( bm_dout         ),
+  .bus_dout_en  ( bm_dout_en      ),
+  .bus_din      ( cart_tran_bank1 ),
+
+  .ioctl_wr     ( dump_wr         ),
+  .ioctl_addr   ( dump_addr       ),
+  .ioctl_dout   ( dump_dout       )
+);
+
+// The RAM related mapper registers as the game last wrote them. They are part of the savestate;
+// after a load (and after a reset, where they are zero) they are written to the cartridge again.
+eReg_SavestateV #(0, 39, 23, 0, 64'h0000000000000000) iREG_SAVESTATE_CartBus (clk_sys, SaveStateExt_Din, SaveStateExt_Adr, SaveStateExt_wren, SaveStateExt_rst, ss_cartbus_dout, {sh_mode, sh_bank, sh_en}, ss_cartbus);
+
+wire cart_small_ram = (ram_mask_file == 8'h01); // MBC2 and MBC7: registers decode A8
+
+always_ff @(posedge clk_sys) begin : cart_dump_ctrl
+  reg reset_1, load_1, dump_active_1;
+
+  dump_start   <= 0;
+  replay_start <= 0;
+  reset_1      <= reset;
+  load_1       <= SaveStateExt_load;
+  dump_active_1 <= dump_active;
+
+  // one dump per "Play Cartridge", once the BIOS files are in
+  if (!cart_physical_mode) begin
+    cart_dump_seen <= 0;
+    cart_dumped    <= 0;
+  end else if (!cart_dump_seen) begin
+    if (pll_core_locked_s && reset_n_s && !ioctl_download_s) begin
+      cart_dump_seen <= 1;
+      dump_start     <= 1;
+    end
+  end else if (dump_active_1 && !dump_active) begin
+    cart_dumped <= 1;
+  end
+
+  if (reset) begin
+    {sh_mode, sh_bank, sh_en} <= 24'd0;
+  end else if (SaveStateExt_load) begin
+    {sh_mode, sh_bank, sh_en} <= ss_cartbus;
+  end else if (cart_is_reg_wr) begin
+    case (cart_addr[14:13])
+      2'b00: if (!cart_small_ram || !cart_addr[8]) sh_en <= cart_di;
+      2'b01: if ( cart_small_ram && !cart_addr[8]) sh_en <= cart_di;
+      2'b10: sh_bank <= cart_di;
+      2'b11: sh_mode <= cart_di;
+    endcase
+  end
+
+  if (cart_physical_mode && cart_dumped && ((reset_1 && !reset) || load_1)) replay_start <= 1;
+
+  // about half a second after the game last wrote to the cartridge's RAM: Rewind waits
+  if (cart_physical_mode && cart_write_access && cart_is_cram) cart_save_cnt <= '1;
+  else if (cart_save_cnt != 0) cart_save_cnt <= cart_save_cnt - 1'd1;
+end
+
+wire cart_save_busy = (cart_save_cnt != 0);
 
 assign cart_tran_pin30       = 1'b0;
 assign cart_tran_pin30_dir   = 1'b0;
@@ -1048,7 +1169,7 @@ wire lcd_vsync;
 
 wire DMA_on;
 
-wire reset = (~reset_n_s | (external_reset_s & loading_done) | cart_download | boot_download);
+wire reset = (~reset_n_s | (external_reset_s & loading_done) | cart_download | boot_download | (cart_physical_mode & ~cart_dumped));
 wire speed;
 
 wire [15:0] GB_AUDIO_L;
@@ -1141,7 +1262,7 @@ gb gb
   .SaveStateExt_Adr       ( SaveStateExt_Adr        ),
   .SaveStateExt_wren      ( SaveStateExt_wren       ),
   .SaveStateExt_rst       ( SaveStateExt_rst        ),
-  .SaveStateExt_Dout      ( SaveStateExt_Dout       ),
+  .SaveStateExt_Dout      ( SaveStateExt_Dout | ss_cartbus_dout ),
   .SaveStateExt_load      ( SaveStateExt_load       ),
   
   .Savestate_CRAMAddr     ( Savestate_CRAMAddr      ),
@@ -1383,7 +1504,7 @@ wire sleep_savestate;
 reg paused;
 
 always_ff @(posedge clk_sys) begin
-  paused <= sleep_savestate;
+  paused <= sleep_savestate | (bm_busy & ~dump_active);
 end
 
 speedcontrol speedcontrol
@@ -1393,6 +1514,7 @@ speedcontrol speedcontrol
   .speedup     ( fast_forward         ),
   .speedsel    ( ff_speed             ),
   .cart_act    ( cart_act             ),
+  .slow_act    ( cart_access          ),
   .DMA_on      ( DMA_on               ),
   .ce          ( ce_cpu               ),
   .ce_2x       ( ce_cpu2x             ),

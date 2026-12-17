@@ -14,7 +14,8 @@ entity speedcontrol is
       ce          : out    std_logic := '0';
       ce_2x       : buffer std_logic := '0';
       refresh     : out    std_logic := '0';
-      ff_on       : out    std_logic := '0'
+      ff_on       : out    std_logic := '0';
+      slow_act    : in     std_logic := '0'  -- this access goes to a physical cartridge: give it time
    );
 end entity;
 
@@ -28,7 +29,7 @@ architecture arch of speedcontrol is
    signal fastforward_cnt  : integer range 0 to 15 := 0;    
    
    signal refreshcnt       : integer range 0 to 127 := 0;
-   signal sdram_busy       : integer range 0 to 1 := 0;
+   signal sdram_busy       : integer range 0 to 31 := 0;
 
    -- Pacing: three credits per clk_sys; a ce_2x step costs six at 2x and four at 3x
    -- (normal speed would be twelve). Clocks lost to RAM access and refresh keep their
@@ -127,7 +128,11 @@ begin
                   end if;
                elsif (cart_act = '1' and cart_act_1 = '0') then
                   state      <= RAMACCESS;
-                  sdram_busy <= 1;
+                  if (slow_act = '1') then
+                     sdram_busy <= 24; -- about 750 ns, a bus cycle at normal speed has less than 1 us
+                  else
+                     sdram_busy <= 1;
+                  end if;
                elsif (cart_act = '0' and refreshcnt = 0) then
                   refreshcnt <= 127;
                   refresh    <= '1';
