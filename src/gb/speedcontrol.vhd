@@ -8,7 +8,7 @@ entity speedcontrol is
       clk_sys     : in     std_logic;
       pause       : in     std_logic;
       speedup     : in     std_logic;
-      limit2x     : in     std_logic := '0'; -- fast forward paced to exactly twice normal speed
+      speedsel    : in     std_logic_vector(1 downto 0) := "10"; -- fast forward pace: 00 = 2x, 01 = 3x, 1x = unpaced
       cart_act    : in     std_logic;
       DMA_on      : in     std_logic;
       ce          : out    std_logic := '0';
@@ -30,10 +30,12 @@ architecture arch of speedcontrol is
    signal refreshcnt       : integer range 0 to 127 := 0;
    signal sdram_busy       : integer range 0 to 1 := 0;
 
-   -- 2x pacing: one credit per clk_sys, a ce_2x step costs two (normal speed costs four).
-   -- Clocks lost to RAM access and refresh keep their credit, so the average stays at 2x.
+   -- Pacing: three credits per clk_sys; a ce_2x step costs six at 2x and four at 3x
+   -- (normal speed would be twelve). Clocks lost to RAM access and refresh keep their
+   -- credit, so the average stays at the chosen speed.
    signal ff_limit         : std_logic := '0';
-   signal ff_credit        : integer range 0 to 15 := 0;
+   signal ff_cost          : integer range 4 to 6 := 6;
+   signal ff_credit        : integer range 0 to 63 := 0;
    
    type tstate is
    (
@@ -59,8 +61,8 @@ begin
          cart_act_1  <= cart_act;
 
          if (state = FASTFORWARD or state = RAMACCESS) then
-            if (ff_credit < 15) then
-               ff_credit <= ff_credit + 1;
+            if (ff_credit <= 45) then
+               ff_credit <= ff_credit + 3;
             end if;
          else
             ff_credit <= 0;
@@ -79,7 +81,12 @@ begin
                elsif (speedup = '1' and pause = '0' and DMA_on = '0' and clkdiv = "000") then
                   state           <= FASTFORWARDSTART;
                   fastforward_cnt <= 0;
-                  ff_limit        <= limit2x;
+                  ff_limit        <= not speedsel(1);
+                  if (speedsel(0) = '1') then
+                     ff_cost <= 4;
+                  else
+                     ff_cost <= 6;
+                  end if;
                else
                   clkdiv <= clkdiv + 1;
                   if (clkdiv = "000") then
@@ -126,14 +133,14 @@ begin
                   refresh    <= '1';
                   state      <= RAMACCESS;
                   sdram_busy <= 1;
-               elsif (ff_limit = '0' or ff_credit >= 2) then
+               elsif (ff_limit = '0' or ff_credit >= ff_cost) then
                   clkdiv(0) <= not clkdiv(0);
                   if (clkdiv(0) = '0') then
                      ce      <= '1';
                   end if;
                   ce_2x   <= '1';
-                  if (ff_credit >= 2) then
-                     ff_credit <= ff_credit - 1; -- minus two for the step, plus one for this clock
+                  if (ff_credit >= ff_cost) then
+                     ff_credit <= ff_credit + 3 - ff_cost; -- this clock's credit minus the step
                   end if;
                end if;
             
