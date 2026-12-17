@@ -16,7 +16,7 @@ module tb;
   reg reset = 0, enable = 1, button = 0, hold_off = 0, vsync = 0;
   wire rewinding, gb_save, gb_load, gb_ack; wire [63:0] gb_dout;
   reg gb_busy = 0, gb_req = 0; reg [63:0] gb_din = 0;
-  reg apf_save = 0, apf_load = 0, apf_active = 0, apf_ack = 0; reg [63:0] apf_dout = 0;
+  reg apf_save = 0, apf_load = 0, apf_active = 0, apf_ack = 0, apf_save_hold = 0; reg [63:0] apf_dout = 0;
   wire apf_busy, apf_req;
   wire chip, bank, wr, rd; wire [21:0] addr; wire [15:0] wdata, rdata0, rdata1;
   wire busy0, busy1, rav0, rav1;
@@ -27,7 +27,7 @@ module tb;
     .clk(clk), .reset(reset), .enable(enable), .button(button), .hold_off(hold_off), .vsync(vsync),
     .rewinding(rewinding), .gb_save(gb_save), .gb_load(gb_load), .gb_busy(gb_busy), .gb_req(gb_req),
     .gb_din(gb_din), .gb_dout(gb_dout), .gb_ack(gb_ack),
-    .apf_save(apf_save), .apf_load(apf_load), .apf_active(apf_active), .apf_busy(apf_busy),
+    .apf_save(apf_save), .apf_load(apf_load), .apf_active(apf_active), .apf_save_hold(apf_save_hold), .apf_busy(apf_busy),
     .apf_req(apf_req), .apf_dout(apf_dout), .apf_ack(apf_ack),
     .ps_chip(chip), .ps_bank(bank), .ps_addr(addr), .ps_write(wr), .ps_read(rd), .ps_wdata(wdata),
     .ps_busy(chip ? busy1 : busy0), .ps_ravail(chip ? rav1 : rav0), .ps_rdata(chip ? rdata1 : rdata0));
@@ -132,6 +132,16 @@ module tb;
     apf_active = 1; apf_save = 1; @(posedge clk); #1 apf_save = 0;
     repeat (20000 * 4) @(posedge clk);
     check(apf_words - w0 == WORDS, "Pocket save gets its whole stream after the snapshot");
+    apf_active = 0;
+    // 3b. a save from the Pocket waits while the cartridge is being written
+    repeat (20000 * 2) @(posedge clk);
+    w0 = apf_words; apf_save_hold = 1;
+    apf_active = 1; apf_save = 1; @(posedge clk); #1 apf_save = 0;
+    repeat (20000 * 4) @(posedge clk);
+    check(apf_words == w0, "Pocket save is held back during a cartridge write");
+    apf_save_hold = 0;
+    repeat (20000 * 4) @(posedge clk);
+    check(apf_words - w0 == WORDS, "and runs afterwards");
     apf_active = 0;
     // 4. a load from the Pocket
     w0 = apf_words; l0 = loads;

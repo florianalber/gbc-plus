@@ -11,7 +11,7 @@ module tb;
   wire [15:0] id; wire [31:0] baddr, len;
   reg [2:0] open_result = 1, write_result = 0; reg answer = 1;
 
-  cart_backup #(.PREFIX(1 ? "/Saves/gb/budude2.GB/" : "/Saves/gbc/budude2.GBC/"), .TIMEOUT_BITS(12)) dut (.clk(clk), .start(start),
+  cart_backup #(.PREFIX(1 ? "/Saves/gb/florianalber.GBPlus/" : "/Saves/gbc/florianalber.GBCPlus/"), .TIMEOUT_BITS(12)) dut (.clk(clk), .start(start),
     .title("POKEMON YEL"), .checksum(16'h1A2B), .ring(3'd3), .bytes(18'd32768),
     .finished(finished), .failed(failed), .bridge_addr(addr), .bridge_rd_data(rd),
     .cmd_open(cmd_open), .cmd_write(cmd_write), .cmd_done(cmd_done), .cmd_err(cmd_err),
@@ -37,19 +37,19 @@ module tb;
     begin if (!ok) begin errors = errors + 1; $display("FAIL: %0s", what); end else $display("ok:   %0s", what); end
   endtask
 
-  reg [8*43-1:0] name; reg [8*43-1:0] want;
+  reg [8*52-1:0] name; reg [8*52-1:0] want;
   task run; begin start = 1; wait (finished); @(posedge clk); end endtask
   task stop; begin start = 0; wait (!finished); repeat (4) @(posedge clk); end endtask
 
   initial begin
-    want = "/Saves/gb/budude2.GB/POKEMON_YEL_1A2B_3.sav";
+    want = "/Saves/gb/florianalber.GBPlus/POKEMON_YEL_1A2B_3.sav";
     repeat (5) @(posedge clk);
-    for (i = 0; i < 43; i = i + 1) begin
-      addr = 32'h30000000 + (i & ~3); #1 name[8*(42-i) +: 8] = rd[8*(3-(i & 3)) +: 8];
+    for (i = 0; i < 52; i = i + 1) begin
+      addr = 32'h30000000 + (i & ~3); #1 name[8*(51-i) +: 8] = rd[8*(3-(i & 3)) +: 8];
     end
     check(name === want, "path of the backup file");
     $display("      %0s", name);
-    addr = 32'h30000000 + 40; #1 check(rd[7:0] === 8'd0, "path is zero terminated");
+    addr = 32'h30000000 + 52; #1 check(rd[31:24] === 8'd0, "path is zero terminated");
     addr = 32'h30000100; #1 check(rd === 32'd3, "flags: create and resize");
     addr = 32'h30000104; #1 check(rd === 32'd32768, "file size");
 

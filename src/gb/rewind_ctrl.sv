@@ -43,6 +43,7 @@ module rewind_ctrl #(
     input  wire        apf_save,
     input  wire        apf_load,
     input  wire        apf_active,  // a Memory or Sleep transfer is under way
+    input  wire        apf_save_hold, // a save for the Pocket waits while this is high (cartridge is being written)
     output wire        apf_busy,    // gb_busy as far as the Pocket's transfers are concerned
     output wire        apf_req,
     input  wire [63:0] apf_dout,
@@ -114,7 +115,7 @@ module rewind_ctrl #(
         active <= 0;
         abort  <= 0;
         if (pend_save | pend_load) begin
-          if (~gb_busy) begin
+          if (~gb_busy && !(pend_save && apf_save_hold)) begin
             gb_save   <= pend_save;
             gb_load   <= pend_load & ~pend_save;
             pend_save <= 0;

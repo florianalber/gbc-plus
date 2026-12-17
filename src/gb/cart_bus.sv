@@ -38,6 +38,7 @@ module cart_bus #(
     output reg         dump_done = 0,  // stays high until the next dump begins
     output reg  [8:0]  dump_bank = 0,  // progress
     output reg  [9:0]  dump_banks = 0, // number of 16 KiB banks
+    output wire [7:0]  dump_frac,      // progress as a fraction of 256
 
     input  wire        copy_ram,       // also read the cartridge's RAM
     output reg         ram_wr = 0,     // one 16 bit word of cartridge RAM, low byte first
@@ -93,6 +94,10 @@ module cart_bus #(
   reg [7:0]  low_byte = 0;
   reg        replay_pend = 0, dump_pend = 0, ram_off = 0;
 
+  // progress: dump_banks is a power of two, so every bank adds 1024/dump_banks
+  reg [10:0] prog = 0, prog_step = 0;
+  assign dump_frac = prog[10] ? 8'hFF : prog[9:2];
+
   task automatic bus_read(input [15:0] a);
     begin bus_a <= a; bus_cs_n <= ~(a[15:13] == 3'b101); cyc_wr <= 0; go <= 1; end
   endtask
@@ -141,6 +146,7 @@ module cart_bus #(
           dump_active <= 1;
           dump_done   <= 0;
           dump_bank   <= 0;
+          prog        <= 0;
           bus_read(16'h0147);
           state <= HDR_TYPE;
         end else if (replay_pend) begin
@@ -161,6 +167,7 @@ module cart_bus #(
       HDR_SIZE: if (cyc_done) begin
         // 32 KiB << code; unknown codes are read as 2 MiB
         dump_banks <= (rd_data <= 8'd8) ? (10'd2 << rd_data[3:0]) : 10'd128;
+        prog_step  <= (rd_data <= 8'd8) ? (11'd512 >> rd_data[3:0]) : 11'd8;
         bus_read(16'h0149);
         state <= HDR_RAM;
       end
@@ -223,6 +230,7 @@ module cart_bus #(
 
       NEXT: begin
         step <= 0;
+        prog <= prog + prog_step;
         if ({1'b0, dump_bank} + 10'd1 == dump_banks) begin
           ram_bank <= 0;
           state    <= (copy_ram && ram_banks != 0) ? RAM_SEL : FINISH;
