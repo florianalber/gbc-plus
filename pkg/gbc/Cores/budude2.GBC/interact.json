@@ -55,6 +55,20 @@
         "value":      "0x00000008"
       },
       {
+        "name": "FF Speed",
+        "id": 1007,
+        "type": "list",
+        "enabled": true,
+        "persist": true,
+        "address":    "0xF2000000",
+        "mask":       "0xFFFFFEFF",
+        "defaultval": 0,
+        "options": [
+          { "name": "2x",  "value": "0x000" },
+          { "name": "Max", "value": "0x100" }
+        ]
+      },
+      {
         "name": "Enable FF Sound",
         "id": 1005,
         "type": "check",

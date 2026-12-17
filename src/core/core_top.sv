@@ -511,7 +511,7 @@ synch_3 #(.WIDTH(32)) s08 (boot_settings,   boot_settings_s,    clk_sys);
 synch_3 #(.WIDTH(32)) s09 (run_settings,    run_settings_s,     clk_sys);
 synch_3               s10 (osnotify_adapter_play, cart_physical_mode, clk_sys);
 
-logic sgb_en, rumble_en, originalcolors, ff_snd_en, ff_en, sgb_border_en, gba_en, audio_no_pops;
+logic sgb_en, rumble_en, originalcolors, ff_snd_en, ff_en, sgb_border_en, gba_en, audio_no_pops, ff_max;
 logic [1:0] tint;
 
 always_comb begin
@@ -527,6 +527,7 @@ always_comb begin
   sgb_border_en  = run_settings_s[4];
   tint           = run_settings_s[6:5];
   audio_no_pops  = run_settings_s[7];
+  ff_max         = run_settings_s[8];
 end
 
 mf_pllbase mp1
@@ -1291,6 +1292,7 @@ speedcontrol speedcontrol
   .clk_sys     ( clk_sys              ),
   .pause       ( paused               ),
   .speedup     ( fast_forward         ),
+  .limit2x     ( ~ff_max              ),
   .cart_act    ( cart_act             ),
   .DMA_on      ( DMA_on               ),
   .ce          ( ce_cpu               ),

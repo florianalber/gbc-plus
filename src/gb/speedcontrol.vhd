@@ -8,6 +8,7 @@ entity speedcontrol is
       clk_sys     : in     std_logic;
       pause       : in     std_logic;
       speedup     : in     std_logic;
+      limit2x     : in     std_logic := '0'; -- fast forward paced to exactly twice normal speed
       cart_act    : in     std_logic;
       DMA_on      : in     std_logic;
       ce          : out    std_logic := '0';
@@ -28,6 +29,11 @@ architecture arch of speedcontrol is
    
    signal refreshcnt       : integer range 0 to 127 := 0;
    signal sdram_busy       : integer range 0 to 1 := 0;
+
+   -- 2x pacing: one credit per clk_sys, a ce_2x step costs two (normal speed costs four).
+   -- Clocks lost to RAM access and refresh keep their credit, so the average stays at 2x.
+   signal ff_limit         : std_logic := '0';
+   signal ff_credit        : integer range 0 to 15 := 0;
    
    type tstate is
    (
@@ -51,6 +57,14 @@ begin
          refresh     <= '0';
          
          cart_act_1  <= cart_act;
+
+         if (state = FASTFORWARD or state = RAMACCESS) then
+            if (ff_credit < 15) then
+               ff_credit <= ff_credit + 1;
+            end if;
+         else
+            ff_credit <= 0;
+         end if;
          
          if (refreshcnt > 0) then
             refreshcnt <= refreshcnt - 1;
@@ -65,6 +79,7 @@ begin
                elsif (speedup = '1' and pause = '0' and DMA_on = '0' and clkdiv = "000") then
                   state           <= FASTFORWARDSTART;
                   fastforward_cnt <= 0;
+                  ff_limit        <= limit2x;
                else
                   clkdiv <= clkdiv + 1;
                   if (clkdiv = "000") then
@@ -111,12 +126,15 @@ begin
                   refresh    <= '1';
                   state      <= RAMACCESS;
                   sdram_busy <= 1;
-               else
+               elsif (ff_limit = '0' or ff_credit >= 2) then
                   clkdiv(0) <= not clkdiv(0);
                   if (clkdiv(0) = '0') then
                      ce      <= '1';
                   end if;
                   ce_2x   <= '1';
+                  if (ff_credit >= 2) then
+                     ff_credit <= ff_credit - 1; -- minus two for the step, plus one for this clock
+                  end if;
                end if;
             
             when FASTFORWARDEND =>
