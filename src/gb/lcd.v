@@ -114,7 +114,8 @@ always @(posedge clk_sys) begin
 	end
 end
 
-reg [14:0] vbuffer[32768];
+parameter VBUF = 32768; // 160*144 = 23040 entries are in use
+reg [14:0] vbuffer[VBUF];
 //always @(posedge clk_sys) if(pix_wr) vbuffer[{vbuffer_in_bank, vbuffer_inptr}] <= (on & blank_output) ? blank_data : data;
 always @(posedge clk_sys) if(pix_wr) vbuffer[vbuffer_inptr] <= (on & blank_output) ? blank_data : data;
 
