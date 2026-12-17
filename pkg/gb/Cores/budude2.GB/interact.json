@@ -117,6 +117,17 @@
         "value":      "0x00001000"
       },
       {
+        "name": "Cartridge Save Backup",
+        "id": 1011,
+        "type": "check",
+        "enabled": true,
+        "persist": true,
+        "address":    "0xF2000000",
+        "mask":       "0xFFFFDFFF",
+        "defaultval": "0x00002000",
+        "value":      "0x00002000"
+      },
+      {
         "name": "Protect Cartridge Save",
         "id": 1009,
         "type": "check",
