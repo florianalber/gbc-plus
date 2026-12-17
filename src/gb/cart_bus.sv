@@ -8,6 +8,8 @@
 //    to the core as 16 bit words on the same signals a ROM file download uses
 //    (ioctl_*). After that the game runs from SDRAM through the emulated
 //    mapper, exactly like a ROM file.
+//    With copy_ram set, the cartridge's RAM is read as well (ram_*), into the
+//    emulated mapper's RAM, from where it can be backed up to the SD card.
 // 2. Replay. Writes the three mapper registers that matter for the cartridge's
 //    RAM (RAM enable, RAM bank, banking mode) to the cartridge, after a reset
 //    or a savestate load has changed them in the emulated mapper.
@@ -37,6 +39,14 @@ module cart_bus #(
     output reg  [8:0]  dump_bank = 0,  // progress
     output reg  [9:0]  dump_banks = 0, // number of 16 KiB banks
 
+    input  wire        copy_ram,       // also read the cartridge's RAM
+    output reg         ram_wr = 0,     // one 16 bit word of cartridge RAM, low byte first
+    output reg  [15:0] ram_waddr = 0,  // word index
+    output reg  [15:0] ram_wdata = 0,
+    output reg  [17:0] ram_bytes = 0,  // size of the cartridge's RAM, 0 if none (or not copied)
+    output reg  [87:0] title = 0,      // header 0x134..0x13E
+    output reg  [15:0] checksum = 0,   // header 0x14E..0x14F
+
     input  wire        replay_start,   // pulse: write the three registers below
     input  wire [7:0]  replay_en,
     input  wire [7:0]  replay_bank,
@@ -47,6 +57,7 @@ module cart_bus #(
     output reg  [15:0] bus_a = 0,
     output reg         bus_rd_n = 1,
     output reg         bus_wr_n = 1,
+    output reg         bus_cs_n = 1,   // RAM chip select, low for A000-BFFF
     output reg  [7:0]  bus_dout = 0,
     output reg         bus_dout_en = 0,
     input  wire [7:0]  bus_din,
@@ -58,7 +69,7 @@ module cart_bus #(
 );
 
   localparam [3:0] IDLE = 0, HDR_TYPE = 1, HDR_SIZE = 2, BANK_SEL = 3, DATA = 4, NEXT = 5,
-                   FINISH = 6, REPLAY = 7;
+                   FINISH = 6, REPLAY = 7, HDR_RAM = 8, RAM_SEL = 9, RAM_DATA = 10, RAM_NEXT = 11;
   reg [3:0] state = IDLE;
   reg       replay_active = 0;
   assign busy = dump_active | replay_active;
@@ -72,23 +83,27 @@ module cart_bus #(
   reg [7:0]  ctype = 0;
   wire       is_mbc1 = (ctype >= 8'h01 && ctype <= 8'h03);
   wire       is_mbc5 = (ctype >= 8'h19 && ctype <= 8'h1E);
+  wire       is_mbc2 = (ctype == 8'h05 || ctype == 8'h06);
+  reg [4:0]  ram_banks = 0, ram_bank = 0;   // 8 KiB banks
+  reg [13:0] ram_len = 0;                   // bytes read per bank
   wire       mbc1_low = is_mbc1 && dump_bank[4:0] == 5'd0 && dump_bank != 0; // banks 0x20, 0x40, 0x60
 
   reg [1:0]  step = 0;
   reg [13:0] offs = 0;
   reg [7:0]  low_byte = 0;
-  reg        replay_pend = 0, dump_pend = 0;
+  reg        replay_pend = 0, dump_pend = 0, ram_off = 0;
 
   task automatic bus_read(input [15:0] a);
-    begin bus_a <= a; cyc_wr <= 0; go <= 1; end
+    begin bus_a <= a; bus_cs_n <= ~(a[15:13] == 3'b101); cyc_wr <= 0; go <= 1; end
   endtask
   task automatic bus_write(input [15:0] a, input [7:0] d);
-    begin bus_a <= a; bus_dout <= d; cyc_wr <= 1; go <= 1; end
+    begin bus_a <= a; bus_cs_n <= 1; bus_dout <= d; cyc_wr <= 1; go <= 1; end
   endtask
 
   always @(posedge clk) begin
     din_r    <= bus_din;
     ioctl_wr <= 0;
+    ram_wr   <= 0;
     cyc_done <= 0;
     go       <= 0;
 
@@ -114,6 +129,7 @@ module cart_bus #(
         cyc_done    <= 1;
         bus_dout_en <= 0;
         bus_rd_n    <= 1;
+        bus_cs_n    <= 1;
       end
     end
 
@@ -145,6 +161,24 @@ module cart_bus #(
       HDR_SIZE: if (cyc_done) begin
         // 32 KiB << code; unknown codes are read as 2 MiB
         dump_banks <= (rd_data <= 8'd8) ? (10'd2 << rd_data[3:0]) : 10'd128;
+        bus_read(16'h0149);
+        state <= HDR_RAM;
+      end
+
+      HDR_RAM: if (cyc_done) begin
+        // RAM size code: 1 = 2 KiB, 2 = 8 KiB, 3 = 32 KiB, 4 = 128 KiB, 5 = 64 KiB; MBC2 has 512 nibbles
+        ram_len   <= 14'h2000;
+        ram_banks <= 0;
+        if (is_mbc2) begin ram_banks <= 1; ram_len <= 14'h0200; end
+        else case (rd_data)
+          8'd1: begin ram_banks <= 1; ram_len <= 14'h0800; end
+          8'd2: ram_banks <= 1;
+          8'd3: ram_banks <= 4;
+          8'd4: ram_banks <= 16;
+          8'd5: ram_banks <= 8;
+          default: ;
+        endcase
+        ram_bytes <= 0;
         step  <= 0;
         state <= BANK_SEL;
       end
@@ -172,6 +206,9 @@ module cart_bus #(
       end
 
       DATA: if (cyc_done) begin
+        if (dump_bank == 0 && offs[13:4] == 10'h013 && offs[3:0] >= 4'h4 && offs[3:0] <= 4'hE) title[8*(14 - offs[3:0]) +: 8] <= rd_data;
+        if (dump_bank == 0 && offs == 14'h014E) checksum[15:8] <= rd_data;
+        if (dump_bank == 0 && offs == 14'h014F) checksum[7:0]  <= rd_data;
         if (!offs[0]) begin
           low_byte <= rd_data;
         end else begin
@@ -187,10 +224,46 @@ module cart_bus #(
       NEXT: begin
         step <= 0;
         if ({1'b0, dump_bank} + 10'd1 == dump_banks) begin
-          state <= FINISH;
+          ram_bank <= 0;
+          state    <= (copy_ram && ram_banks != 0) ? RAM_SEL : FINISH;
         end else begin
           dump_bank <= dump_bank + 9'd1;
           state     <= BANK_SEL;
+        end
+      end
+
+      // cartridge RAM: enable it, (MBC1: mode 1,) select the bank, read A000 and up
+      RAM_SEL: if (!cyc && !go) begin
+        step <= step + 2'd1;
+        case (step)
+          0: bus_write(16'h0000, 8'h0A);
+          1: bus_write(16'h6000, {7'd0, is_mbc1});
+          2: bus_write(16'h4000, {3'd0, ram_bank});
+          3: begin offs <= 0; state <= RAM_DATA; bus_read(16'hA000); end
+        endcase
+      end
+
+      RAM_DATA: if (cyc_done) begin
+        if (!offs[0]) begin
+          low_byte <= rd_data;
+        end else begin
+          ram_waddr <= {ram_bank[3:0], offs[12:1]};
+          ram_wdata <= {rd_data, low_byte};
+          ram_wr    <= 1;
+        end
+        offs <= offs + 14'd1;
+        if (offs + 14'd1 == ram_len) state <= RAM_NEXT;
+        else bus_read(16'hA000 + {2'd0, offs + 14'd1});
+      end
+
+      RAM_NEXT: begin
+        step <= 0;
+        if (ram_bank + 5'd1 == ram_banks) begin
+          ram_bytes <= ram_banks * ram_len;
+          state     <= FINISH;
+        end else begin
+          ram_bank <= ram_bank + 5'd1;
+          state    <= RAM_SEL;
         end
       end
 
@@ -201,7 +274,13 @@ module cart_bus #(
           0: bus_write(16'h2100, 8'd1);
           1: bus_write(is_mbc5 ? 16'h3000 : 16'h6000, 8'd0);
           2: bus_write(16'h4000, 8'd0);
-          3: begin
+          3: if (!ram_off) begin
+            // RAM disabled again; step stays at 3 for one more pass
+            ram_off <= 1;
+            step    <= 3;
+            bus_write(16'h0000, 8'h00);
+          end else begin
+            ram_off     <= 0;
             dump_active <= 0;
             dump_done   <= 1;
             // the last word stays on ioctl_* for the core's write logic

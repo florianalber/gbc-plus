@@ -59,6 +59,16 @@
         "size_exact": 256,
         "size_maximum": 256,
         "address": "0x10000000"
+      },
+      {
+        "name": "Cartridge Save Backup",
+        "id": 20,
+        "required": false,
+        "parameters": "0x2",
+        "deferload": true,
+        "extensions": ["sav"],
+        "size_maximum": "0x20000",
+        "address": "0x30000000"
       }
     ]
   }

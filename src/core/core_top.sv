@@ -311,22 +311,24 @@ wire            osnotify_adapter_play;
 // bridge target commands
 // synchronous to clk_74a
 
-reg             target_dataslot_read;       
-reg             target_dataslot_write;
-reg             target_dataslot_getfile;    // require additional param/resp structs to be mapped
-reg             target_dataslot_openfile;   // require additional param/resp structs to be mapped
+// driven by cart_backup (SD backup of a physical cartridge's save)
+wire            target_dataslot_read = 1'b0;
+wire            target_dataslot_write;
+wire            target_dataslot_getfile = 1'b0;
+wire            target_dataslot_openfile;
 
 wire            target_dataslot_ack;        
 wire            target_dataslot_done;
 wire    [2:0]   target_dataslot_err;
 
-reg     [15:0]  target_dataslot_id;
-reg     [31:0]  target_dataslot_slotoffset;
-reg     [31:0]  target_dataslot_bridgeaddr;
-reg     [31:0]  target_dataslot_length;
+wire    [15:0]  target_dataslot_id;
+wire    [31:0]  target_dataslot_slotoffset = 32'd0;
+wire    [31:0]  target_dataslot_bridgeaddr;
+wire    [31:0]  target_dataslot_length;
 
-wire    [31:0]  target_buffer_param_struct; // to be mapped/implemented when using some Target commands
-wire    [31:0]  target_buffer_resp_struct;  // to be mapped/implemented when using some Target commands
+wire    [31:0]  target_buffer_param_struct = 32'h30000000; // cart_backup's "open file" struct
+wire    [31:0]  target_buffer_resp_struct  = 32'h30000000; // unused
+wire    [31:0]  backup_rd_data;
     
 // bridge data slot access
 // synchronous to clk_74a
@@ -452,6 +454,8 @@ always_comb begin
     32'h2xxxxxxx: begin bridge_rd_data = save_rd_data;                end
 `ifdef link2p
     32'h3xxxxxxx: begin bridge_rd_data = save2_rd_data;               end
+`else
+    32'h3xxxxxxx: begin bridge_rd_data = backup_rd_data;              end
 `endif
     32'h4xxxxxxx: begin bridge_rd_data = save_state_bridge_read_data; end
     32'hF8xxxxxx: begin bridge_rd_data = cmd_bridge_rd_data;          end
@@ -512,6 +516,12 @@ logic [15:0] dump_dout, bm_a;
 logic [7:0]  bm_dout;
 logic [8:0]  dump_bank;
 logic [9:0]  dump_banks;
+logic        bm_cs_n, bm_ram_wr;
+logic [15:0] bm_ram_waddr, bm_ram_wdata;
+logic [17:0] cart_ram_bytes;
+logic [87:0] cart_title;
+logic [15:0] cart_checksum;
+logic        backup_req = 0, backup_finished, backup_finished_s;
 logic [7:0]  sh_en, sh_bank, sh_mode;   // last values the game wrote to the RAM related registers
 logic [23:0] ss_cartbus;
 logic [63:0] ss_cartbus_dout;
@@ -523,7 +533,7 @@ synch_3               s12 (ioctl_download,        ioctl_download_s,   clk_sys);
 
 logic sgb_en, rumble_en, originalcolors, ff_snd_en, ff_en, sgb_border_en, gba_en, audio_no_pops;
 logic [1:0] ff_speed;
-logic ff_latch_en, cart_protect, rewind_en;
+logic ff_latch_en, cart_protect, rewind_en, cart_backup_en;
 logic [1:0] tint;
 
 always_comb begin
@@ -542,6 +552,7 @@ always_comb begin
   ff_speed       = run_settings_s[9:8]; // 0 = 2x, 1 = 3x, 2/3 = unpaced
   ff_latch_en    = run_settings_s[10];  // a short tap keeps fast forward on
   rewind_en      = run_settings_s[12];  // rewind on the left trigger
+  cart_backup_en = run_settings_s[13];  // physical cartridge: copy its save to the SD card at start
   cart_protect   = run_settings_s[11];  // physical cartridge: no writes to its save RAM
 `ifdef link2p
   sgb_en         = 0;
@@ -632,6 +643,7 @@ save_handler save_handler
   .bk_q                 ( bk_q                            ),
 
   .cart_has_save        ( cart_has_save & ~cart_physical_mode ), // the cartridge keeps its own save
+  .raw_mode             ( cart_physical_mode              ),
   .cart_download        ( cart_download                   ),
   .ram_mask_file        ( ram_mask_file                   ),
   .RTC_timestampOut     ( RTC_timestampOut                ),
@@ -1006,7 +1018,7 @@ assign cart_tran_bank1_dir = cart_data_drive;
 
 // {PHI, /WR, /RD, /CS}
 assign cart_tran_bank0     = !cart_physical_mode ? {1'bz, rumble_cart_wr, 2'hz}
-                           : bm_busy             ? {cart_phi, bm_wr_n, bm_rd_n, 1'b1}
+                           : bm_busy             ? {cart_phi, bm_wr_n, bm_rd_n, bm_cs_n}
                            : {cart_phi,
                               cart_access ? ~cart_wr : rumble_cart_wr,
                               cart_access ? cart_wr : 1'b1,
@@ -1023,6 +1035,14 @@ cart_bus cart_bus
   .dump_bank    ( dump_bank       ),
   .dump_banks   ( dump_banks      ),
 
+  .copy_ram     ( cart_backup_en  ),
+  .ram_wr       ( bm_ram_wr       ),
+  .ram_waddr    ( bm_ram_waddr    ),
+  .ram_wdata    ( bm_ram_wdata    ),
+  .ram_bytes    ( cart_ram_bytes  ),
+  .title        ( cart_title      ),
+  .checksum     ( cart_checksum   ),
+
   .replay_start ( replay_start    ),
   .replay_en    ( sh_en           ),
   .replay_bank  ( sh_bank         ),
@@ -1032,6 +1052,7 @@ cart_bus cart_bus
   .bus_a        ( bm_a            ),
   .bus_rd_n     ( bm_rd_n         ),
   .bus_wr_n     ( bm_wr_n         ),
+  .bus_cs_n     ( bm_cs_n         ),
   .bus_dout     ( bm_dout         ),
   .bus_dout_en  ( bm_dout_en      ),
   .bus_din      ( cart_tran_bank1 ),
@@ -1039,6 +1060,39 @@ cart_bus cart_bus
   .ioctl_wr     ( dump_wr         ),
   .ioctl_addr   ( dump_addr       ),
   .ioctl_dout   ( dump_dout       )
+);
+
+// SD backup: the copy of the cartridge's RAM sits in the emulated mapper's RAM (written through
+// its save file port below); the Pocket then reads it at 0x2xxxxxxx into a file of its own.
+// The game starts when that is done.
+localparam BACKUP_PREFIX = `isgbc ? "/Saves/gbc/budude2.GBC/" : "/Saves/gb/budude2.GB/";
+
+logic backup_req_74;
+synch_3 s13 (backup_req,      backup_req_74,     clk_74a);
+synch_3 s14 (backup_finished, backup_finished_s, clk_sys);
+
+cart_backup #(.PREFIX(BACKUP_PREFIX), .TIMEOUT_BITS(29)) cart_backup
+(
+  .clk            ( clk_74a                    ),
+
+  .start          ( backup_req_74              ),
+  .title          ( cart_title                 ),
+  .checksum       ( cart_checksum              ),
+  .ring           ( rtc_epoch_seconds[18:16]   ),
+  .bytes          ( cart_ram_bytes             ),
+  .finished       ( backup_finished            ),
+  .failed         (                            ),
+
+  .bridge_addr    ( bridge_addr                ),
+  .bridge_rd_data ( backup_rd_data             ),
+
+  .cmd_open       ( target_dataslot_openfile   ),
+  .cmd_write      ( target_dataslot_write      ),
+  .cmd_done       ( target_dataslot_done       ),
+  .cmd_err        ( target_dataslot_err        ),
+  .cmd_id         ( target_dataslot_id         ),
+  .cmd_bridgeaddr ( target_dataslot_bridgeaddr ),
+  .cmd_length     ( target_dataslot_length     )
 );
 
 // The RAM related mapper registers as the game last wrote them. They are part of the savestate;
@@ -1060,6 +1114,7 @@ always_ff @(posedge clk_sys) begin : cart_dump_ctrl
   if (!cart_physical_mode) begin
     cart_dump_seen <= 0;
     cart_dumped    <= 0;
+    backup_req     <= 0;
   end else if (!cart_dump_seen) begin
     if (pll_core_locked_s && reset_n_s && !ioctl_download_s) begin
       cart_dump_seen <= 1;
@@ -1067,6 +1122,9 @@ always_ff @(posedge clk_sys) begin : cart_dump_ctrl
     end
   end else if (dump_active_1 && !dump_active) begin
     cart_dumped <= 1;
+    backup_req  <= (cart_ram_bytes != 0);
+  end else if (backup_finished_s) begin
+    backup_req  <= 0;
   end
 
   if (reset) begin
@@ -1171,10 +1229,10 @@ cart_top #(.CRAM_AW(CRAM_AW)) cart
   .ioctl_addr                 ( ioctl_addr              ),
   .ioctl_dout                 ( ioctl_dout              ),
 
-  .bk_wr                      ( bk_wr                   ),
+  .bk_wr                      ( dump_active ? bm_ram_wr            : bk_wr   ),
   .bk_rtc_wr                  ( bk_rtc_wr               ),
-  .bk_addr                    ( bk_addr                 ),
-  .bk_data                    ( bk_data                 ),
+  .bk_addr                    ( dump_active ? {1'b0, bm_ram_waddr} : bk_addr ),
+  .bk_data                    ( dump_active ? bm_ram_wdata         : bk_data ),
   .bk_q                       ( bk_q                    ),
   .img_size                   ( loaded_save_size        ),
 
@@ -1246,7 +1304,7 @@ wire DMA_on;
 `ifdef link2p
 wire reset = (~reset_n_s | (external_reset_s & loading_done) | cart_download | cart2_download | boot_download);
 `else
-wire reset = (~reset_n_s | (external_reset_s & loading_done) | cart_download | boot_download | (cart_physical_mode & ~cart_dumped));
+wire reset = (~reset_n_s | (external_reset_s & loading_done) | cart_download | boot_download | (cart_physical_mode & (~cart_dumped | backup_req)));
 `endif
 wire speed;
 
@@ -1745,6 +1803,7 @@ save_handler #(
   .RTC_timestampOut     ( RTC2_timestampOut                ),
   .RTC_savedtimeOut     ( RTC2_savedtimeOut                ),
   .RTC_inuse            ( RTC2_inuse                       ),
+  .raw_mode             ( 1'b0                             ),
   .RTC_valid            ( rtc_valid                        ),
   .loaded_save_size     (                                  ),
   .loading_done         ( loading_done2                    )
