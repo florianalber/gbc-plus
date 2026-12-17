@@ -7,7 +7,7 @@ name: Build
 on:
   push:
     branches: [main, master, 'claude/**', 'build/**']
-    paths: ['src/**', 'pkg/**', 'scripts/**', '.github/workflows/build.yml']
+    paths: ['src/**', 'pkg/**', 'scripts/**', 'tests/**', '.github/workflows/build.yml']
   workflow_dispatch:
 
 permissions:
@@ -21,6 +21,16 @@ env:
   QUARTUS_IMAGE: chriz2600/quartus-lite:23.1.1-1
 
 jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Icarus Verilog
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq iverilog
+      - name: Rewind controller
+        run: tests/rewind/run.sh
+
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 120

@@ -232,30 +232,7 @@ assign port_tran_sd_dir = 1'b0;     // SD is input and not used
 assign video_skip       = 1'b0;
 
 // tie off the rest of the pins we are not using
-assign cram0_a     = 'h0;
-assign cram0_dq    = {16{1'bZ}};
-assign cram0_clk   = 0;
-assign cram0_adv_n = 1;
-assign cram0_cre   = 0;
-assign cram0_ce0_n = 1;
-assign cram0_ce1_n = 1;
-assign cram0_oe_n  = 1;
-assign cram0_we_n  = 1;
-assign cram0_ub_n  = 1;
-assign cram0_lb_n  = 1;
-
-assign cram1_a     = 'h0;
-assign cram1_dq    = {16{1'bZ}};
-assign cram1_clk   = 0;
-assign cram1_adv_n = 1;
-assign cram1_cre   = 0;
-assign cram1_ce0_n = 1;
-assign cram1_ce1_n = 1;
-assign cram1_oe_n  = 1;
-assign cram1_we_n  = 1;
-assign cram1_ub_n  = 1;
-assign cram1_lb_n  = 1;
-
+// (both PSRAM chips hold the rewind snapshots, see rewind_ctrl)
 assign sram_a      = 'h0;
 assign sram_dq     = {16{1'bZ}};
 assign sram_oe_n   = 1;
@@ -510,10 +487,12 @@ synch_3 #(.WIDTH(32)) s07 (cont4_key,       cont4_key_s,        clk_sys);
 synch_3 #(.WIDTH(32)) s08 (boot_settings,   boot_settings_s,    clk_sys);
 synch_3 #(.WIDTH(32)) s09 (run_settings,    run_settings_s,     clk_sys);
 synch_3               s10 (osnotify_adapter_play, cart_physical_mode, clk_sys);
+logic inmenu_s;
+synch_3               s11 (osnotify_inmenu,       inmenu_s,           clk_sys);
 
 logic sgb_en, rumble_en, originalcolors, ff_snd_en, ff_en, sgb_border_en, gba_en, audio_no_pops;
 logic [1:0] ff_speed;
-logic ff_latch_en, cart_protect;
+logic ff_latch_en, cart_protect, rewind_en;
 logic [1:0] tint;
 
 always_comb begin
@@ -531,6 +510,7 @@ always_comb begin
   audio_no_pops  = run_settings_s[7];
   ff_speed       = run_settings_s[9:8]; // 0 = 2x, 1 = 3x, 2/3 = unpaced
   ff_latch_en    = run_settings_s[10];  // a short tap keeps fast forward on
+  rewind_en      = run_settings_s[12];  // rewind on the left trigger
   cart_protect   = run_settings_s[11];  // physical cartridge: no writes to its save RAM
 end
 
@@ -623,6 +603,15 @@ save_handler save_handler
 
   logic [31:0] save_state_bridge_read_data;
 
+  logic apf_ss_save, apf_ss_load, apf_ss_req, apf_ss_ack, apf_ss_busy, apf_ss_active;
+  logic [63:0] apf_ss_dout;
+  logic rewinding;
+
+  logic        rw_chip, rw_bank, rw_write, rw_read;
+  logic [21:0] rw_addr;
+  logic [15:0] rw_wdata, rw_rdata0, rw_rdata1;
+  logic        rw_busy0, rw_busy1, rw_ravail0, rw_ravail1;
+
   save_state_controller save_state_controller
   (
     .clk_74a                      ( clk_74a                     ),
@@ -650,18 +639,121 @@ save_handler save_handler
     .savestate_start_err_s        ( savestate_start_err         ),
 
     // Save States Manager
-    .ss_save                      ( ss_save                     ),
-    .ss_load                      ( ss_load                     ),
+    .ss_save                      ( apf_ss_save                 ),
+    .ss_load                      ( apf_ss_load                 ),
 
     .ss_din                       ( ss_din                      ),
-    .ss_dout                      ( ss_dout                     ),
+    .ss_dout                      ( apf_ss_dout                 ),
     .ss_addr                      ( ss_addr                     ),
     .ss_rnw                       ( ss_rnw                      ),
-    .ss_req                       ( ss_req                      ),
+    .ss_req                       ( apf_ss_req                  ),
     .ss_be                        ( ss_be                       ),
-    .ss_ack                       ( ss_ack                      ),
+    .ss_ack                       ( apf_ss_ack                  ),
 
-    .ss_busy                      ( sleep_savestate             )
+    .ss_busy                      ( apf_ss_busy                 ),
+    .active                       ( apf_ss_active               )
+  );
+
+  ///////////////////////////// Rewind /////////////////////////////////
+  // Snapshots of the savestate stream go to the two PSRAM chips, see rewind_ctrl.sv.
+
+  wire rewind_button = cont1_key_s[8]; // left trigger
+
+  rewind_ctrl rewind_ctrl
+  (
+    .clk        ( clk_sys                           ),
+    .reset      ( reset | ~loading_done             ),
+
+    .enable     ( rewind_en & ~cart_physical_mode   ),
+    .button     ( rewind_button                     ),
+    .hold_off   ( inmenu_s                          ),
+    .vsync      ( lcd_vsync                         ),
+
+    .rewinding  ( rewinding                         ),
+
+    .gb_save    ( ss_save                           ),
+    .gb_load    ( ss_load                           ),
+    .gb_busy    ( sleep_savestate                   ),
+    .gb_req     ( ss_req                            ),
+    .gb_din     ( ss_din                            ),
+    .gb_dout    ( ss_dout                           ),
+    .gb_ack     ( ss_ack                            ),
+
+    .apf_save   ( apf_ss_save                       ),
+    .apf_load   ( apf_ss_load                       ),
+    .apf_active ( apf_ss_active                     ),
+    .apf_busy   ( apf_ss_busy                       ),
+    .apf_req    ( apf_ss_req                        ),
+    .apf_dout   ( apf_ss_dout                       ),
+    .apf_ack    ( apf_ss_ack                        ),
+
+    .ps_chip    ( rw_chip                           ),
+    .ps_bank    ( rw_bank                           ),
+    .ps_addr    ( rw_addr                           ),
+    .ps_write   ( rw_write                          ),
+    .ps_read    ( rw_read                           ),
+    .ps_wdata   ( rw_wdata                          ),
+    .ps_busy    ( rw_chip ? rw_busy1   : rw_busy0   ),
+    .ps_ravail  ( rw_chip ? rw_ravail1 : rw_ravail0 ),
+    .ps_rdata   ( rw_chip ? rw_rdata1  : rw_rdata0  )
+  );
+
+  psram #(
+    .CLOCK_SPEED ( 33.55443 )
+  ) rewind_ram0 (
+    .clk             ( clk_sys              ),
+    .bank_sel        ( rw_bank              ),
+    .addr            ( rw_addr              ),
+    .write_en        ( rw_write & ~rw_chip  ),
+    .data_in         ( rw_wdata             ),
+    .write_high_byte ( 1'b1                 ),
+    .write_low_byte  ( 1'b1                 ),
+    .read_en         ( rw_read & ~rw_chip   ),
+    .read_avail      ( rw_ravail0           ),
+    .data_out        ( rw_rdata0            ),
+    .busy            ( rw_busy0             ),
+
+    .cram_a          ( cram0_a              ),
+    .cram_dq         ( cram0_dq             ),
+    .cram_wait       ( cram0_wait           ),
+    .cram_clk        ( cram0_clk            ),
+    .cram_adv_n      ( cram0_adv_n          ),
+    .cram_cre        ( cram0_cre            ),
+    .cram_ce0_n      ( cram0_ce0_n          ),
+    .cram_ce1_n      ( cram0_ce1_n          ),
+    .cram_oe_n       ( cram0_oe_n           ),
+    .cram_we_n       ( cram0_we_n           ),
+    .cram_ub_n       ( cram0_ub_n           ),
+    .cram_lb_n       ( cram0_lb_n           )
+  );
+
+  psram #(
+    .CLOCK_SPEED ( 33.55443 )
+  ) rewind_ram1 (
+    .clk             ( clk_sys              ),
+    .bank_sel        ( rw_bank              ),
+    .addr            ( rw_addr              ),
+    .write_en        ( rw_write & rw_chip   ),
+    .data_in         ( rw_wdata             ),
+    .write_high_byte ( 1'b1                 ),
+    .write_low_byte  ( 1'b1                 ),
+    .read_en         ( rw_read & rw_chip    ),
+    .read_avail      ( rw_ravail1           ),
+    .data_out        ( rw_rdata1            ),
+    .busy            ( rw_busy1             ),
+
+    .cram_a          ( cram1_a              ),
+    .cram_dq         ( cram1_dq             ),
+    .cram_wait       ( cram1_wait           ),
+    .cram_clk        ( cram1_clk            ),
+    .cram_adv_n      ( cram1_adv_n          ),
+    .cram_cre        ( cram1_cre            ),
+    .cram_ce0_n      ( cram1_ce0_n          ),
+    .cram_ce1_n      ( cram1_ce1_n          ),
+    .cram_oe_n       ( cram1_oe_n           ),
+    .cram_we_n       ( cram1_we_n           ),
+    .cram_ub_n       ( cram1_ub_n           ),
+    .cram_lb_n       ( cram1_lb_n           )
   );
 
   wire [31:0] cart_ram_size_bytes;

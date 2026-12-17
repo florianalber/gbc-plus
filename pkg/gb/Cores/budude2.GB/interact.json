@@ -106,6 +106,17 @@
         "value":      "0x00000004"
       },
       {
+        "name": "Rewind (L Trigger)",
+        "id": 1010,
+        "type": "check",
+        "enabled": true,
+        "persist": true,
+        "address":    "0xF2000000",
+        "mask":       "0xFFFFEFFF",
+        "defaultval": "0x00001000",
+        "value":      "0x00001000"
+      },
+      {
         "name": "Protect Cartridge Save",
         "id": 1009,
         "type": "check",
