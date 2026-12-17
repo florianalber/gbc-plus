@@ -33,7 +33,7 @@ jobs:
         run: tests/rewind/run.sh
       - name: Cartridge bus master
         run: tests/cart/run.sh
-      - name: Link variant, ROM of the second Game Boy
+      - name: Link variant: second ROM, serial ports
         run: tests/link/run.sh
 
   build:
