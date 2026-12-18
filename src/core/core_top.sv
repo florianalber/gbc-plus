@@ -884,6 +884,18 @@ wire cart_wr_blocked = cart_protect & cart_wr & ~nCS & ~cart_addr[14];
 wire cart_access = cart_physical_mode & cart_live_sel & ~cart_wr_blocked & ~bm_busy;
 wire cart_read_access = cart_access & ~cart_wr;
 wire cart_write_access = cart_access & cart_wr;
+
+// /WR for the game's own writes. The core's write strobe ends on the same clock edge as its data
+// and address, which leaves a device that takes the data on the rising edge of /WR (the flash
+// memory of a reproduction cartridge) without hold time. So /WR is a pulse inside the strobe:
+// it falls one clock after address and data and rises at least one clock before they go.
+// The strobe is one CPU T state or longer: 8 clocks, 4 in double speed mode.
+logic [3:0] cart_wr_cnt = 0;
+always_ff @(posedge clk_sys) begin
+  if (!cart_write_access)      cart_wr_cnt <= 0;
+  else if (cart_wr_cnt != 4'hF) cart_wr_cnt <= cart_wr_cnt + 1'd1;
+end
+wire cart_wr_pulse = cart_write_access && cart_wr_cnt >= 4'd1 && cart_wr_cnt <= (speed ? 4'd2 : 4'd5);
 wire [5:0] cart_phi_period_m1 = speed ? 6'd15 : 6'd31;
 wire [5:0] cart_phi_high_m1 = speed ? 6'd11 : 6'd23;
 wire cart_phi_fall = cart_physical_mode && (cart_phi_counter == cart_phi_high_m1);
@@ -957,7 +969,7 @@ assign cart_tran_bank1_dir = cart_data_drive;
 assign cart_tran_bank0     = !cart_physical_mode ? {1'bz, rumble_cart_wr, 2'hz}
                            : bm_busy             ? {cart_phi, bm_wr_n, bm_rd_n, bm_cs_n}
                            : {cart_phi,
-                              cart_access ? ~cart_wr : rumble_cart_wr,
+                              cart_access ? ~cart_wr_pulse : rumble_cart_wr,
                               cart_access ? cart_wr : 1'b1,
                               cart_access ? nCS : 1'b1};
 assign cart_tran_bank0_dir = 1'b1;
