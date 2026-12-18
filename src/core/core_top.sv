@@ -884,6 +884,26 @@ wire cart_wr_blocked = cart_protect & cart_wr & ~nCS & ~cart_addr[14];
 wire cart_access = cart_physical_mode & cart_live_sel & ~cart_wr_blocked & ~bm_busy;
 wire cart_read_access = cart_access & ~cart_wr;
 wire cart_write_access = cart_access & cart_wr;
+// PHI on the cartridge pin. The original core let it run free: one period per machine cycle,
+// but with no fixed place in the cycle, and every pause of the CPU moved it. A reproduction
+// cartridge (MBC3 clone with flash and RAM) was measured with a test program that moved the
+// falling edge through the cycle: its RAM and its registers work with PHI falling 18 to 6 clocks
+// (through the end of the cycle) after T2 begins, in double speed 10 to 2, and fail in between,
+// first writes, then registers, then reads. So PHI is tied to the CPU: it falls cart_phi_phase
+// clocks after T2 begins, the middle of that window, and stays low for half a cycle. The bus
+// master (ROM copy, replay) still gets the free running PHI.
+wire        bus_sync;
+logic [5:0] phi_pos = 0;
+wire  [5:0] phi_per        = speed ? 6'd16 : 6'd32;
+wire  [5:0] cart_phi_phase = speed ? 6'd14 : 6'd28;
+wire  [6:0] phi_rel = (phi_pos >= cart_phi_phase) ? {1'b0, phi_pos} - cart_phi_phase
+                                                  : {1'b0, phi_pos} + phi_per - cart_phi_phase;
+always_ff @(posedge clk_sys) begin
+  if (bus_sync)                         phi_pos <= 6'd1;
+  else if (phi_pos >= phi_per - 6'd1)   phi_pos <= 6'd0;
+  else                                  phi_pos <= phi_pos + 6'd1;
+end
+wire cart_phi_pin = (phi_rel >= {1'b0, phi_per[5:1]});
 wire [5:0] cart_phi_period_m1 = speed ? 6'd15 : 6'd31;
 wire [5:0] cart_phi_high_m1 = speed ? 6'd11 : 6'd23;
 wire cart_phi_fall = cart_physical_mode && (cart_phi_counter == cart_phi_high_m1);
@@ -956,7 +976,7 @@ assign cart_tran_bank1_dir = cart_data_drive;
 // {PHI, /WR, /RD, /CS}
 assign cart_tran_bank0     = !cart_physical_mode ? {1'bz, rumble_cart_wr, 2'hz}
                            : bm_busy             ? {cart_phi, bm_wr_n, bm_rd_n, bm_cs_n}
-                           : {cart_phi,
+                           : {cart_phi_pin,
                               cart_access ? ~cart_wr : rumble_cart_wr,
                               cart_access ? cart_wr : 1'b1,
                               cart_access ? nCS : 1'b1};
@@ -1296,6 +1316,7 @@ gb gb
   .cart_wait_n            ( cart_wait_n             ),
 
   .nCS                    ( nCS                     ),
+  .bus_sync               ( bus_sync                ),
 
   .boot_gba_en            ( gba_en                  ),
   .fast_boot_en           ( 0                       ),

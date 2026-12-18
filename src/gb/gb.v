@@ -45,6 +45,8 @@ module gb (
 	// WRAM or Cart RAM CS
 	output nCS,
 
+	output bus_sync,              // first clock of T2 of a machine cycle that reads or writes
+
 	input cgb_boot_download,
 	input dmg_boot_download,
 	input sgb_boot_download,
@@ -312,6 +314,14 @@ always @(posedge clk_sys) begin
 	else if (ce_cpu) old_cpu_wr_n <= cpu_wr_n;
 end
 wire cpu_wr_n_edge = ~(old_cpu_wr_n & ~cpu_wr_n);
+
+// The CPU takes /RD or /WR low with the clock enable that ends T1, for every kind of cycle.
+reg sync_rd_n, sync_wr_n;
+always @(posedge clk_sys) begin
+	sync_rd_n <= cpu_rd_n;
+	sync_wr_n <= cpu_wr_n;
+end
+assign bus_sync = (sync_rd_n & ~cpu_rd_n) | (sync_wr_n & ~cpu_wr_n);
 
 wire cpu_stop;
 
