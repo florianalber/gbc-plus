@@ -46,7 +46,7 @@ module tb;
   generate for (g = 0; g < 3; g = g + 1) begin : c
     wire [15:0] a; wire rd_n, wr_n, cs_n, oe, wr, busy; wire rwr; wire [15:0] rwa, rwd; wire [17:0] rbytes; wire [87:0] title; wire [15:0] cks; wire [7:0] dout, din; wire [24:0] wa; wire [15:0] wd;
     wire [8:0] bank; wire [9:0] banks; wire [7:0] frac;
-    cart_bus #(.CYCLE(g ? 8 : 24), .SAMPLE(g ? 6 : 20), .WR_LO(g ? 1 : 4), .WR_HI(g ? 4 : 16)) dut (.clk(clk), .dump_start(start[g]), .dump_active(active[g]), .dump_done(done[g]), .dump_bank(bank),
+    cart_bus #(.CYCLE(g ? 10 : 31), .PHI_LO(g ? 0 : 2), .PHI_HI(g ? 4 : 18), .RD_LO(g ? 0 : 6), .RD_HI(g ? 8 : 22), .SAMPLE(g ? 8 : 23), .WR_LO(g ? 1 : 6), .WR_HI(g ? 4 : 14)) dut (.clk(clk), .dump_start(start[g]), .dump_active(active[g]), .dump_done(done[g]), .dump_bank(bank),
       .dump_banks(banks), .dump_frac(frac), .copy_ram(1'b1), .ram_wr(rwr), .ram_waddr(rwa), .ram_wdata(rwd), .ram_bytes(rbytes), .title(title), .checksum(cks), .replay_start(replay), .replay_en(8'h0A), .replay_bank(8'h03), .replay_mode(8'h01), .busy(busy),
       .bus_a(a), .bus_rd_n(rd_n), .bus_wr_n(wr_n), .bus_cs_n(cs_n), .bus_dout(dout), .bus_dout_en(oe), .bus_din(din),
       .ioctl_wr(wr), .ioctl_addr(wa), .ioctl_dout(wd));

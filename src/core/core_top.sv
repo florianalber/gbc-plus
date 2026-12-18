@@ -511,7 +511,7 @@ logic ioctl_download_s;
 // physical cartridge, see the section further down
 logic        dump_start, dump_active, dump_done;
 logic        cart_dumped = 0, cart_dump_seen = 0;
-logic        dump_wr, bm_busy, bm_rd_n, bm_wr_n, bm_dout_en, replay_start;
+logic        dump_wr, bm_busy, bm_rd_n, bm_wr_n, bm_phi, bm_dout_en, replay_start;
 logic [24:0] dump_addr;
 logic [15:0] dump_dout, bm_a;
 logic [7:0]  bm_dout;
@@ -536,7 +536,8 @@ synch_3               s12 (ioctl_download,        ioctl_download_s,   clk_sys);
 
 logic sgb_en, rumble_en, originalcolors, ff_snd_en, ff_en, sgb_border_en, gba_en, audio_no_pops;
 logic [1:0] ff_speed;
-logic ff_latch_en, cart_protect, rewind_en, cart_backup_en;
+logic ff_latch_en, cart_protect, rewind_en, cart_backup_en, cart_direct_en;
+logic cart_direct = 0;   // this Play Cartridge session runs on the live bus, latched at its start
 logic [1:0] tint;
 
 always_comb begin
@@ -554,6 +555,7 @@ always_comb begin
   audio_no_pops  = run_settings_s[7];
   ff_speed       = run_settings_s[9:8]; // 0 = 2x, 1 = 3x, 2/3 = unpaced
   ff_latch_en    = run_settings_s[10];  // a short tap keeps fast forward on
+  cart_direct_en = run_settings_s[14];  // physical cartridge: live bus, no ROM copy
   rewind_en      = run_settings_s[12];  // rewind on the left trigger
   cart_backup_en = run_settings_s[13];  // physical cartridge: copy its save to the SD card at start
   cart_protect   = run_settings_s[11];  // physical cartridge: no writes to its save RAM
@@ -735,7 +737,7 @@ save_handler save_handler
     .clk        ( clk_sys                           ),
     .reset      ( reset | ~loading_done             ),
 
-    .enable     ( rewind_en                         ),
+    .enable     ( rewind_en & ~cart_direct          ),
     .button     ( rewind_button                     ),
     .hold_off   ( inmenu_s | cart_save_busy         ),
     .vsync      ( lcd_vsync                         ),
@@ -876,9 +878,8 @@ logic [24:0] ioctl_addr;
 logic [15:0] ioctl_dout;
 logic boot_download, cart_download, palette_download, sgb_border_download, cgb_boot_download, dmg_boot_download, sgb_boot_download;
 logic cart_physical_mode, rumble_cart_wr, rumble_cart_rumble;
-logic cart_oe_backend, cart_phi, cart_speed_prev;
+logic cart_oe_backend;
 logic [7:0] cart_do_backend;
-logic [5:0] cart_phi_counter;
 `ifdef link2p
 logic        cart2_download;
 logic        view2 = 0;          // 0: the Pocket shows and plays the first Game Boy, 1: the second
@@ -936,22 +937,85 @@ assign ioctl_dout = dump_active ? dump_dout : dl_dout;
 // to the cartridge, which keeps its RAM enable and RAM bank in step.
 
 
-wire backend_cart_rd = cart_rd;
-wire backend_cart_wr = cart_wr;
+//
+// "Cartridge Mode: Direct" (cart_direct) is the original way instead: nothing is copied, every
+// access goes to the cartridge and the emulated mapper stays out of it. Needed for cartridges
+// that keep their save in flash memory (many reproduction cartridges): their games read the
+// save from ROM addresses the header does not cover and program the flash through ROM writes
+// with status reads, which a ROM copy cannot follow.
+wire backend_cart_rd = ~cart_direct & cart_rd;
+wire backend_cart_wr = ~cart_direct & cart_wr;
 wire cart_is_cram    = ~nCS & ~cart_addr[14];           // A000-BFFF
 wire cart_is_reg_wr  = cart_wr & ~cart_a15;             // write to 0000-7FFF
-wire cart_live_sel   = (cart_rd & cart_is_cram) | (cart_wr & (cart_is_cram | cart_is_reg_wr));
-wire cart_cram_live  = cart_physical_mode & cart_rd & cart_is_cram;
+wire cart_live_sel   = cart_direct ? (cart_rd | cart_wr)
+                                   : ((cart_rd & cart_is_cram) | (cart_wr & (cart_is_cram | cart_is_reg_wr)));
+wire cart_cram_live  = cart_physical_mode & cart_rd & (cart_is_cram | cart_direct);
 // "Protect Cartridge Save": a write to the cartridge's RAM area (A000-BFFF) never reaches the
 // cartridge. Mapper registers (0000-7FFF) stay writable, the game could not bank switch otherwise.
 wire cart_wr_blocked = cart_protect & cart_wr & ~nCS & ~cart_addr[14];
 wire cart_access = cart_physical_mode & cart_live_sel & ~cart_wr_blocked & ~bm_busy;
 wire cart_read_access = cart_access & ~cart_wr;
 wire cart_write_access = cart_access & cart_wr;
-wire [5:0] cart_phi_period_m1 = speed ? 6'd15 : 6'd31;
-wire [5:0] cart_phi_high_m1 = speed ? 6'd11 : 6'd23;
-wire cart_phi_fall = cart_physical_mode && (cart_phi_counter == cart_phi_high_m1);
-wire cart_phi_rise = cart_physical_mode && (cart_phi_counter == cart_phi_period_m1);
+// PHI on the cartridge pin. The original core let it run free: one period per machine cycle,
+// but with no fixed place in the cycle, and every pause of the CPU moved it. A reproduction
+// cartridge (MBC3 clone with flash and RAM) was measured with a test program that moved the
+// falling edge through the cycle: its RAM and its registers work with PHI falling 18 to 6 clocks
+// (through the end of the cycle) after T2 begins, in double speed 10 to 2, and fail in between,
+// first writes, then registers, then reads. So PHI is tied to the CPU: it falls in the middle
+// of T1, which is the middle of that window, and rises in the middle of T3.
+//
+// The place in the cycle is counted in T states (phi_tq, 0 = T2) and clocks within one (phi_sub),
+// not in clocks alone: whatever holds the CPU (a Rewind snapshot, HDMA, the start of Fast
+// Forward) holds PHI with it, and the cycle after the pause looks like any other.
+wire        bus_sync, cpu_tick;
+wire        ff_on;
+logic [1:0] phi_tq = 0;
+logic [2:0] phi_sub = 0;
+wire  [2:0] phi_tlast = speed ? 3'd3 : 3'd7;
+wire  [2:0] phi_half  = speed ? 3'd2 : 3'd4;
+always_ff @(posedge clk_sys) begin
+  if (bus_sync)                  begin phi_tq <= 2'd0;          phi_sub <= 3'd1; end
+  else if (cpu_tick)             begin phi_tq <= phi_tq + 2'd1; phi_sub <= 3'd0; end
+  else if (phi_sub != phi_tlast) phi_sub <= phi_sub + 3'd1;
+end
+wire cart_phi_cpu = ~(((phi_tq == 2'd3) & (phi_sub >= phi_half)) | (phi_tq == 2'd0)
+                      | ((phi_tq == 2'd1) & (phi_sub < phi_half)));
+
+// Fast Forward. The CPU's T states are two clocks long then, far too short for a cartridge, so
+// speedcontrol stops the CPU for 28 clocks when an access to the cartridge begins. In that time
+// the cartridge gets one bus cycle of the measured shape, made here: PHI low after 4 clocks,
+// /RD or /WR low after 8, /WR high after 16, PHI high after 20, data taken and /RD high after
+// 24. The CPU finds the data in ffc_q when it goes on. ff_mode only changes between accesses.
+logic       ff_mode = 0, acc_d = 0, ffc_run = 0, ffc_valid = 0, ffc_phi = 1, ffc_stb = 0;
+logic [4:0] ffc = 0;
+logic [7:0] ffc_q;
+always_ff @(posedge clk_sys) begin
+  acc_d <= cart_access;
+  if (!cart_access) begin
+    ff_mode   <= ff_on;
+    ffc_run   <= 0;
+    ffc_valid <= 0;
+    ffc_phi   <= 1;
+    ffc_stb   <= 0;
+  end else if (ff_mode && !acc_d) begin
+    ffc_run <= 1;
+    ffc     <= 5'd1;
+  end else if (ffc_run) begin
+    ffc <= ffc + 5'd1;
+    if (ffc == 5'd3)  ffc_phi <= 0;
+    if (ffc == 5'd7)  ffc_stb <= 1;
+    if (ffc == 5'd15 && cart_wr) ffc_stb <= 0;
+    if (ffc == 5'd19) ffc_phi <= 1;
+    if (ffc == 5'd23) begin
+      ffc_stb   <= 0;
+      ffc_run   <= 0;
+      ffc_q     <= cart_tran_bank1;
+      ffc_valid <= ~cart_wr;
+    end
+  end
+end
+wire cart_phi_pin = ff_mode ? ffc_phi : cart_phi_cpu;
+wire cart_stb     = ff_mode ? ffc_stb : 1'b1;      // the access's strobe is on the pins
 
 `ifdef link2p
 localparam CRAM_AW = 14;  // 32 KiB of cartridge RAM per Game Boy, the block RAM does not hold more
@@ -1007,8 +1071,8 @@ wire rumbling;
 wire RTC_inuse;
 
 assign cart_wait_n = 1'b1;
-assign cart_do = cart_cram_live ? cart_tran_bank1 : cart_do_backend;
-assign cart_oe = cart_cram_live ? 1'b1            : cart_oe_backend;
+assign cart_do = cart_cram_live ? (ffc_valid ? ffc_q : cart_tran_bank1) : cart_do_backend;
+assign cart_oe = cart_cram_live ? 1'b1            : cart_direct ? 1'b0 : cart_oe_backend;
 
 assign cart_tran_bank3     = bm_busy     ? bm_a[7:0]
                            : cart_access ? cart_addr[7:0] : {6'hzz, rumble_cart_rumble, 1'bz};
@@ -1024,10 +1088,10 @@ assign cart_tran_bank1_dir = cart_data_drive;
 
 // {PHI, /WR, /RD, /CS}
 assign cart_tran_bank0     = !cart_physical_mode ? {1'bz, rumble_cart_wr, 2'hz}
-                           : bm_busy             ? {cart_phi, bm_wr_n, bm_rd_n, bm_cs_n}
-                           : {cart_phi,
-                              cart_access ? ~cart_wr : rumble_cart_wr,
-                              cart_access ? cart_wr : 1'b1,
+                           : bm_busy             ? {bm_phi, bm_wr_n, bm_rd_n, bm_cs_n}
+                           : {cart_phi_pin,
+                              cart_access ? ~(cart_wr & cart_stb) : rumble_cart_wr,
+                              cart_access ? ~(~cart_wr & cart_stb) : 1'b1,
                               cart_access ? nCS : 1'b1};
 assign cart_tran_bank0_dir = 1'b1;
 
@@ -1059,6 +1123,7 @@ cart_bus cart_bus
   .bus_a        ( bm_a            ),
   .bus_rd_n     ( bm_rd_n         ),
   .bus_wr_n     ( bm_wr_n         ),
+  .bus_phi      ( bm_phi          ),
   .bus_cs_n     ( bm_cs_n         ),
   .bus_dout     ( bm_dout         ),
   .bus_dout_en  ( bm_dout_en      ),
@@ -1121,11 +1186,14 @@ always_ff @(posedge clk_sys) begin : cart_dump_ctrl
   if (!cart_physical_mode) begin
     cart_dump_seen <= 0;
     cart_dumped    <= 0;
+    cart_direct    <= 0;
     backup_req     <= 0;
   end else if (!cart_dump_seen) begin
     if (pll_core_locked_s && reset_n_s && !ioctl_download_s) begin
       cart_dump_seen <= 1;
-      dump_start     <= 1;
+      cart_direct    <= cart_direct_en;
+      cart_dumped    <= cart_direct_en;   // nothing to copy
+      dump_start     <= ~cart_direct_en;
     end
   end else if (dump_active_1 && !dump_active) begin
     cart_dumped <= 1;
@@ -1147,7 +1215,7 @@ always_ff @(posedge clk_sys) begin : cart_dump_ctrl
     endcase
   end
 
-  if (cart_physical_mode && cart_dumped && ((reset_1 && !reset) || load_1)) replay_start <= 1;
+  if (cart_physical_mode && cart_dumped && !cart_direct && ((reset_1 && !reset) || load_1)) replay_start <= 1;
 
   // a Memory or Sleep save waits for the same window, but for two seconds at most
   if (!cart_save_busy)        cart_hold_cnt <= 0;
@@ -1274,28 +1342,6 @@ cart_top #(.CRAM_AW(CRAM_AW)) cart
   .rumbling                   ( rumbling                )
 );
 
-always_ff @(posedge clk_sys) begin
-  if (reset || !cart_physical_mode) begin
-    cart_phi_counter <= 6'd0;
-    cart_speed_prev  <= speed;
-    cart_phi         <= 1'b1;
-  end else begin
-    cart_speed_prev <= speed;
-    if (speed != cart_speed_prev) begin
-      cart_phi_counter <= 6'd0;
-      cart_phi         <= 1'b1;
-    end else if (cart_phi_rise) begin
-      cart_phi_counter <= 6'd0;
-      cart_phi         <= 1'b1;
-    end else begin
-      cart_phi_counter <= cart_phi_counter + 6'd1;
-      if (cart_phi_fall) begin
-        cart_phi <= 1'b0;
-      end
-    end
-  end
-end
-
 reg [127:0] palette = 128'h828214517356305A5F1A3B4900000000;
 
 always_ff @(posedge clk_sys) begin
@@ -1387,6 +1433,8 @@ gb gb
   .cart_wait_n            ( cart_wait_n             ),
 
   .nCS                    ( nCS                     ),
+  .bus_sync               ( bus_sync                ),
+  .cpu_tick               ( cpu_tick                ),
 
   .boot_gba_en            ( gba_en                  ),
   .fast_boot_en           ( 0                       ),
@@ -1955,7 +2003,6 @@ end
 wire ce_cpu, ce_cpu2x;
 wire cart_act     = cart_wr | cart_rd;
 wire fastforward  = ff_en && cont1_key_s[9] && !ioctl_download;
-wire ff_on;
 wire sleep_savestate;
 reg paused;
 

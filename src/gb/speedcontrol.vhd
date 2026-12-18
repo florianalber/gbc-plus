@@ -121,18 +121,20 @@ begin
                end if;
 
             when FASTFORWARD =>
-               if (pause = '1' or speedup = '0' or DMA_on = '1') then
+               -- an access that begins is served first, also when fast forward is about to end:
+               -- a physical cartridge gets its whole bus cycle while the CPU waits (core_top)
+               if (cart_act = '1' and cart_act_1 = '0') then
+                  state      <= RAMACCESS;
+                  if (slow_act = '1') then
+                     sdram_busy <= 28;
+                  else
+                     sdram_busy <= 1;
+                  end if;
+               elsif (pause = '1' or speedup = '0' or DMA_on = '1') then
                   state           <= FASTFORWARDEND;
                   fastforward_cnt <= 0;
                   if (clkdiv(0) = '1') then
                      clkdiv <= "100";
-                  end if;
-               elsif (cart_act = '1' and cart_act_1 = '0') then
-                  state      <= RAMACCESS;
-                  if (slow_act = '1') then
-                     sdram_busy <= 24; -- about 750 ns, a bus cycle at normal speed has less than 1 us
-                  else
-                     sdram_busy <= 1;
                   end if;
                elsif (cart_act = '0' and refreshcnt = 0) then
                   refreshcnt <= 127;
