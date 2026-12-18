@@ -46,6 +46,7 @@ module gb (
 	output nCS,
 
 	output bus_sync,              // first clock of T2 of a machine cycle that reads or writes
+	output cpu_tick,              // the CPU's clock enable: the next clock edge ends a T state
 
 	input cgb_boot_download,
 	input dmg_boot_download,
@@ -322,6 +323,7 @@ always @(posedge clk_sys) begin
 	sync_wr_n <= cpu_wr_n;
 end
 assign bus_sync = (sync_rd_n & ~cpu_rd_n) | (sync_wr_n & ~cpu_wr_n);
+assign cpu_tick = cpu_clken;
 
 wire cpu_stop;
 

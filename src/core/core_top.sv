@@ -497,7 +497,7 @@ logic ioctl_download_s;
 // physical cartridge, see the section further down
 logic        dump_start, dump_active, dump_done;
 logic        cart_dumped = 0, cart_dump_seen = 0;
-logic        dump_wr, bm_busy, bm_rd_n, bm_wr_n, bm_dout_en, replay_start;
+logic        dump_wr, bm_busy, bm_rd_n, bm_wr_n, bm_phi, bm_dout_en, replay_start;
 logic [24:0] dump_addr;
 logic [15:0] dump_dout, bm_a;
 logic [7:0]  bm_dout;
@@ -821,9 +821,8 @@ logic [24:0] ioctl_addr;
 logic [15:0] ioctl_dout;
 logic boot_download, cart_download, palette_download, sgb_border_download, cgb_boot_download, dmg_boot_download, sgb_boot_download;
 logic cart_physical_mode, rumble_cart_wr, rumble_cart_rumble;
-logic cart_oe_backend, cart_phi, cart_speed_prev;
+logic cart_oe_backend;
 logic [7:0] cart_do_backend;
-logic [5:0] cart_phi_counter;
 
 always_comb begin
   cart_download       = 0;
@@ -889,25 +888,61 @@ wire cart_write_access = cart_access & cart_wr;
 // cartridge (MBC3 clone with flash and RAM) was measured with a test program that moved the
 // falling edge through the cycle: its RAM and its registers work with PHI falling 18 to 6 clocks
 // (through the end of the cycle) after T2 begins, in double speed 10 to 2, and fail in between,
-// first writes, then registers, then reads. So PHI is tied to the CPU: it falls cart_phi_phase
-// clocks after T2 begins, the middle of that window, and stays low for half a cycle. The bus
-// master (ROM copy, replay) still gets the free running PHI.
-wire        bus_sync;
-logic [5:0] phi_pos = 0;
-wire  [5:0] phi_per        = speed ? 6'd16 : 6'd32;
-wire  [5:0] cart_phi_phase = speed ? 6'd14 : 6'd28;
-wire  [6:0] phi_rel = (phi_pos >= cart_phi_phase) ? {1'b0, phi_pos} - cart_phi_phase
-                                                  : {1'b0, phi_pos} + phi_per - cart_phi_phase;
+// first writes, then registers, then reads. So PHI is tied to the CPU: it falls in the middle
+// of T1, which is the middle of that window, and rises in the middle of T3.
+//
+// The place in the cycle is counted in T states (phi_tq, 0 = T2) and clocks within one (phi_sub),
+// not in clocks alone: whatever holds the CPU (a Rewind snapshot, HDMA, the start of Fast
+// Forward) holds PHI with it, and the cycle after the pause looks like any other.
+wire        bus_sync, cpu_tick;
+wire        ff_on;
+logic [1:0] phi_tq = 0;
+logic [2:0] phi_sub = 0;
+wire  [2:0] phi_tlast = speed ? 3'd3 : 3'd7;
+wire  [2:0] phi_half  = speed ? 3'd2 : 3'd4;
 always_ff @(posedge clk_sys) begin
-  if (bus_sync)                         phi_pos <= 6'd1;
-  else if (phi_pos >= phi_per - 6'd1)   phi_pos <= 6'd0;
-  else                                  phi_pos <= phi_pos + 6'd1;
+  if (bus_sync)                  begin phi_tq <= 2'd0;          phi_sub <= 3'd1; end
+  else if (cpu_tick)             begin phi_tq <= phi_tq + 2'd1; phi_sub <= 3'd0; end
+  else if (phi_sub != phi_tlast) phi_sub <= phi_sub + 3'd1;
 end
-wire cart_phi_pin = (phi_rel >= {1'b0, phi_per[5:1]});
-wire [5:0] cart_phi_period_m1 = speed ? 6'd15 : 6'd31;
-wire [5:0] cart_phi_high_m1 = speed ? 6'd11 : 6'd23;
-wire cart_phi_fall = cart_physical_mode && (cart_phi_counter == cart_phi_high_m1);
-wire cart_phi_rise = cart_physical_mode && (cart_phi_counter == cart_phi_period_m1);
+wire cart_phi_cpu = ~(((phi_tq == 2'd3) & (phi_sub >= phi_half)) | (phi_tq == 2'd0)
+                      | ((phi_tq == 2'd1) & (phi_sub < phi_half)));
+
+// Fast Forward. The CPU's T states are two clocks long then, far too short for a cartridge, so
+// speedcontrol stops the CPU for 28 clocks when an access to the cartridge begins. In that time
+// the cartridge gets one bus cycle of the measured shape, made here: PHI low after 4 clocks,
+// /RD or /WR low after 8, /WR high after 16, PHI high after 20, data taken and /RD high after
+// 24. The CPU finds the data in ffc_q when it goes on. ff_mode only changes between accesses.
+logic       ff_mode = 0, acc_d = 0, ffc_run = 0, ffc_valid = 0, ffc_phi = 1, ffc_stb = 0;
+logic [4:0] ffc = 0;
+logic [7:0] ffc_q;
+always_ff @(posedge clk_sys) begin
+  acc_d <= cart_access;
+  if (!cart_access) begin
+    ff_mode   <= ff_on;
+    ffc_run   <= 0;
+    ffc_valid <= 0;
+    ffc_phi   <= 1;
+    ffc_stb   <= 0;
+  end else if (ff_mode && !acc_d) begin
+    ffc_run <= 1;
+    ffc     <= 5'd1;
+  end else if (ffc_run) begin
+    ffc <= ffc + 5'd1;
+    if (ffc == 5'd3)  ffc_phi <= 0;
+    if (ffc == 5'd7)  ffc_stb <= 1;
+    if (ffc == 5'd15 && cart_wr) ffc_stb <= 0;
+    if (ffc == 5'd19) ffc_phi <= 1;
+    if (ffc == 5'd23) begin
+      ffc_stb   <= 0;
+      ffc_run   <= 0;
+      ffc_q     <= cart_tran_bank1;
+      ffc_valid <= ~cart_wr;
+    end
+  end
+end
+wire cart_phi_pin = ff_mode ? ffc_phi : cart_phi_cpu;
+wire cart_stb     = ff_mode ? ffc_stb : 1'b1;      // the access's strobe is on the pins
 
 wire  [1:0] sdram_ds     =  cart_download ? 2'b11 : {mbc_addr[0], ~mbc_addr[0]};
 wire [15:0] sdram_do;
@@ -958,7 +993,7 @@ wire rumbling;
 wire RTC_inuse;
 
 assign cart_wait_n = 1'b1;
-assign cart_do = cart_cram_live ? cart_tran_bank1 : cart_do_backend;
+assign cart_do = cart_cram_live ? (ffc_valid ? ffc_q : cart_tran_bank1) : cart_do_backend;
 assign cart_oe = cart_cram_live ? 1'b1            : cart_direct ? 1'b0 : cart_oe_backend;
 
 assign cart_tran_bank3     = bm_busy     ? bm_a[7:0]
@@ -975,10 +1010,10 @@ assign cart_tran_bank1_dir = cart_data_drive;
 
 // {PHI, /WR, /RD, /CS}
 assign cart_tran_bank0     = !cart_physical_mode ? {1'bz, rumble_cart_wr, 2'hz}
-                           : bm_busy             ? {cart_phi, bm_wr_n, bm_rd_n, bm_cs_n}
+                           : bm_busy             ? {bm_phi, bm_wr_n, bm_rd_n, bm_cs_n}
                            : {cart_phi_pin,
-                              cart_access ? ~cart_wr : rumble_cart_wr,
-                              cart_access ? cart_wr : 1'b1,
+                              cart_access ? ~(cart_wr & cart_stb) : rumble_cart_wr,
+                              cart_access ? ~(~cart_wr & cart_stb) : 1'b1,
                               cart_access ? nCS : 1'b1};
 assign cart_tran_bank0_dir = 1'b1;
 
@@ -1010,6 +1045,7 @@ cart_bus cart_bus
   .bus_a        ( bm_a            ),
   .bus_rd_n     ( bm_rd_n         ),
   .bus_wr_n     ( bm_wr_n         ),
+  .bus_phi      ( bm_phi          ),
   .bus_cs_n     ( bm_cs_n         ),
   .bus_dout     ( bm_dout         ),
   .bus_dout_en  ( bm_dout_en      ),
@@ -1228,28 +1264,6 @@ cart_top cart
   .rumbling                   ( rumbling                )
 );
 
-always_ff @(posedge clk_sys) begin
-  if (reset || !cart_physical_mode) begin
-    cart_phi_counter <= 6'd0;
-    cart_speed_prev  <= speed;
-    cart_phi         <= 1'b1;
-  end else begin
-    cart_speed_prev <= speed;
-    if (speed != cart_speed_prev) begin
-      cart_phi_counter <= 6'd0;
-      cart_phi         <= 1'b1;
-    end else if (cart_phi_rise) begin
-      cart_phi_counter <= 6'd0;
-      cart_phi         <= 1'b1;
-    end else begin
-      cart_phi_counter <= cart_phi_counter + 6'd1;
-      if (cart_phi_fall) begin
-        cart_phi <= 1'b0;
-      end
-    end
-  end
-end
-
 reg [127:0] palette = 128'h828214517356305A5F1A3B4900000000;
 
 always_ff @(posedge clk_sys) begin
@@ -1317,6 +1331,7 @@ gb gb
 
   .nCS                    ( nCS                     ),
   .bus_sync               ( bus_sync                ),
+  .cpu_tick               ( cpu_tick                ),
 
   .boot_gba_en            ( gba_en                  ),
   .fast_boot_en           ( 0                       ),
@@ -1613,7 +1628,6 @@ end
 wire ce_cpu, ce_cpu2x;
 wire cart_act     = cart_wr | cart_rd;
 wire fastforward  = ff_en && cont1_key_s[9] && !ioctl_download;
-wire ff_on;
 wire sleep_savestate;
 reg paused;
 
