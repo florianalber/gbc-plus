@@ -524,6 +524,12 @@ logic sgb_en, rumble_en, originalcolors, ff_snd_en, ff_en, sgb_border_en, gba_en
 logic [1:0] ff_speed;
 logic ff_latch_en, cart_protect, rewind_en, cart_backup_en, cart_direct_en;
 logic cart_direct = 0;   // this Play Cartridge session runs on the live bus, latched at its start
+// "Play Cartridge" with a file probe.gbc on the SD card (data slot 7): that program runs instead
+// of the cartridge's game and looks at the cartridge through FF7F; its save RAM is written to
+// the slot "Probe Result" (id 21) when the core is quit.
+logic cart_probe = 0, probe_seen = 0, probe_dl_s, cart_probe_74;
+synch_3 s16 (ioctl_download & osnotify_adapter_play & (dataslot_requestwrite_id == 16'd7), probe_dl_s, clk_sys);
+synch_3 s17 (cart_probe, cart_probe_74, clk_74a);
 logic [1:0] tint;
 
 always_comb begin
@@ -583,7 +589,7 @@ logic [16:0] bk_addr;
 logic [15:0] bk_data, bk_q;
 logic [31:0] save_rd_data, loaded_save_size;
 
-save_handler save_handler
+save_handler #(.PROBE_INDEX(`isgbc ? 5 : 0)) save_handler
 (
   .clk_74a              ( clk_74a                         ),
   .clk_sys              ( clk_sys                         ),
@@ -609,8 +615,10 @@ save_handler save_handler
   .bk_data              ( bk_data                         ),
   .bk_q                 ( bk_q                            ),
 
-  .cart_has_save        ( cart_has_save & ~cart_physical_mode ), // the cartridge keeps its own save
-  .raw_mode             ( cart_physical_mode              ),
+  .cart_has_save        ( cart_has_save & (~cart_physical_mode | cart_probe) ), // the cartridge keeps its own save
+  .raw_mode             ( cart_physical_mode & ~cart_probe ),
+  .probe_result         ( cart_probe_74                   ),
+  .load_block           ( dataslot_requestwrite_id == 16'd21 ),
   .cart_download        ( cart_download                   ),
   .ram_mask_file        ( ram_mask_file                   ),
   .RTC_timestampOut     ( RTC_timestampOut                ),
@@ -836,6 +844,7 @@ always_comb begin
   if(ioctl_download) begin
     case (dataslot_requestwrite_id)
       1: begin cart_download        = 1'b1; end
+      7: begin cart_download        = osnotify_adapter_play; end // the probe, only for "Play Cartridge"
       2: begin sgb_border_download  = 1'b1; end
       3: begin palette_download     = 1'b1; end
       4: begin cgb_boot_download    = 1'b1; end
@@ -884,18 +893,19 @@ assign ioctl_dout = dump_active ? dump_dout : dl_dout;
 // "Play Cartridge" uses the timing of cart_tv_play.
 localparam [3:0] cart_tv_play = 4'b0000;   // the original core's timing
 wire [7:0] probe_ctl;
-wire       probe_bus    = ~cart_physical_mode & (probe_ctl[7:5] == 3'b101);
+wire       cart_phys    = cart_physical_mode & ~cart_probe; // a game runs from the cartridge
+wire       probe_bus    = ~cart_phys & (probe_ctl[7:5] == 3'b101);
 wire       probe_on     = probe_bus & ~probe_ctl[4];
 wire [3:0] cart_tv      = probe_bus ? probe_ctl[3:0] : cart_tv_play;
-wire       cart_bus_on  = cart_physical_mode | probe_bus;  // the core drives the cartridge pins
+wire       cart_bus_on  = cart_phys | probe_bus;           // the core drives the cartridge pins
 wire       cart_dir_bus = cart_direct | probe_on;          // every access goes to the cartridge
 wire backend_cart_rd = ~cart_dir_bus & cart_rd;
 wire backend_cart_wr = ~cart_dir_bus & cart_wr;
 wire cart_is_cram    = ~nCS & ~cart_addr[14];           // A000-BFFF
 wire cart_is_reg_wr  = cart_wr & ~cart_a15;             // write to 0000-7FFF
 wire cart_live_sel   = cart_dir_bus ? (cart_rd | cart_wr)
-                     : cart_physical_mode & ((cart_rd & cart_is_cram) | (cart_wr & (cart_is_cram | cart_is_reg_wr)));
-wire cart_cram_live  = cart_rd & (cart_dir_bus | (cart_physical_mode & cart_is_cram));
+                     : cart_phys & ((cart_rd & cart_is_cram) | (cart_wr & (cart_is_cram | cart_is_reg_wr)));
+wire cart_cram_live  = cart_rd & (cart_dir_bus | (cart_phys & cart_is_cram));
 // "Protect Cartridge Save": a write to the cartridge's RAM area (A000-BFFF) never reaches the
 // cartridge. Mapper registers (0000-7FFF) stay writable, the game could not bank switch otherwise.
 wire cart_wr_blocked = cart_protect & cart_wr & ~nCS & ~cart_addr[14];
@@ -1101,14 +1111,18 @@ always_ff @(posedge clk_sys) begin : cart_dump_ctrl
     cart_dump_seen <= 0;
     cart_dumped    <= 0;
     cart_direct    <= 0;
+    cart_probe     <= 0;
+    probe_seen     <= 0;
     backup_req     <= 0;
   end else if (!cart_dump_seen) begin
     if (pll_core_locked_s && reset_n_s && !ioctl_download_s) begin
       cart_dump_seen <= 1;
-      cart_direct    <= cart_direct_en;
-      cart_dumped    <= cart_direct_en;   // nothing to copy
-      dump_start     <= ~cart_direct_en;
+      cart_direct    <= cart_direct_en & ~probe_seen;
+      cart_probe     <= probe_seen;
+      cart_dumped    <= cart_direct_en | probe_seen;   // nothing to copy
+      dump_start     <= ~(cart_direct_en | probe_seen);
     end
+    if (probe_dl_s) probe_seen <= 1;
   end else if (dump_active_1 && !dump_active) begin
     cart_dumped <= 1;
     backup_req  <= (cart_ram_bytes != 0);
@@ -1129,7 +1143,7 @@ always_ff @(posedge clk_sys) begin : cart_dump_ctrl
     endcase
   end
 
-  if (cart_physical_mode && cart_dumped && !cart_direct && ((reset_1 && !reset) || load_1)) replay_start <= 1;
+  if (cart_physical_mode && cart_dumped && !cart_direct && !cart_probe && ((reset_1 && !reset) || load_1)) replay_start <= 1;
 
   // a Memory or Sleep save waits for the same window, but for two seconds at most
   if (!cart_save_busy)        cart_hold_cnt <= 0;
