@@ -892,7 +892,13 @@ assign ioctl_dout = dump_active ? dump_dout : dl_dout;
 //   bit 3  /CS follows the address all the time (else only during an access)
 // "Play Cartridge" uses the timing of cart_tv_play.
 localparam [3:0] cart_tv_play = 4'b0000;   // the original core's timing
-wire [7:0] probe_ctl, probe_opt;
+wire [7:0] probe_ctl, probe_opt, probe_phi;
+wire       bus_sync;
+// PHI. The original core lets it run free: one period per machine cycle, but with no fixed
+// place in the cycle, and every pause of the CPU moves it. FF7D bit 7 (cart_phi_lock) ties it
+// to the CPU instead: it falls bits 4:0 clocks after T2 begins and stays low for half a cycle.
+localparam       cart_phi_lock_play  = 1'b0;
+localparam [4:0] cart_phi_phase_play = 5'd0;
 // FF7E bit 0 (cart_regpins): every cartridge pin comes straight from a flip-flop, one clock later
 // than otherwise. Without it /WR, /RD, /CS, the address and the data enable are outputs of logic
 // whose inputs change together, so they can carry pulses of a nanosecond or so.
@@ -902,6 +908,19 @@ wire       probe_bus    = ~cart_phys & (probe_ctl[7:5] == 3'b101);
 wire       probe_on     = probe_bus & ~probe_ctl[4];
 wire [3:0] cart_tv      = probe_bus ? probe_ctl[3:0] : cart_tv_play;
 wire       cart_regpins = probe_bus ? probe_opt[0]   : cart_regpins_play;
+wire       cart_phi_lock  = probe_bus ? probe_phi[7]   : cart_phi_lock_play;
+wire [4:0] cart_phi_phase = probe_bus ? probe_phi[4:0] : cart_phi_phase_play;
+logic [5:0] phi_pos = 0;
+wire  [5:0] phi_per = speed ? 6'd16 : 6'd32;
+wire  [5:0] phi_ph  = speed ? {2'b00, cart_phi_phase[3:0]} : {1'b0, cart_phi_phase};
+wire  [6:0] phi_rel = (phi_pos >= phi_ph) ? {1'b0, phi_pos} - phi_ph : {1'b0, phi_pos} + phi_per - phi_ph;
+always_ff @(posedge clk_sys) begin
+  if (bus_sync)                         phi_pos <= 6'd1;
+  else if (phi_pos >= phi_per - 6'd1)   phi_pos <= 6'd0;
+  else                                  phi_pos <= phi_pos + 6'd1;
+end
+wire cart_phi_locked = (phi_rel >= {1'b0, phi_per[5:1]});   // low for the first half from the phase on
+wire cart_phi_pin    = cart_phi_lock ? cart_phi_locked : cart_phi;
 wire       cart_bus_on  = cart_phys | probe_bus;           // the core drives the cartridge pins
 wire       cart_dir_bus = cart_direct | probe_on;          // every access goes to the cartridge
 wire backend_cart_rd = ~cart_dir_bus & cart_rd;
@@ -1007,7 +1026,7 @@ wire [15:0] cart_pin_a = bm_busy   ? bm_a
                        : cart_hold ? cart_hold_a : {cart_a15, cart_addr[14:0]};
 // {PHI, /WR, /RD, /CS}
 wire [3:0] cart_pin_c = bm_busy ? {cart_phi, bm_wr_n, bm_rd_n, bm_cs_n}
-                      : {cart_phi,
+                      : {cart_phi_pin,
                          cart_access ? ~cart_wr_pulse : cart_hold ? 1'b1 : rumble_cart_wr,
                          cart_access ? cart_wr : cart_hold ? 1'b1 : ~cart_tv[2],
                          cart_access ? nCS : cart_hold ? cart_hold_cs : cart_tv[3] ? nCS : 1'b1};
@@ -1381,6 +1400,8 @@ gb gb
   .nCS                    ( nCS                     ),
   .probe_ctl              ( probe_ctl               ),
   .probe_opt              ( probe_opt               ),
+  .probe_phi              ( probe_phi               ),
+  .bus_sync               ( bus_sync                ),
 
   .boot_gba_en            ( gba_en                  ),
   .fast_boot_en           ( 0                       ),
