@@ -871,17 +871,35 @@ assign ioctl_dout = dump_active ? dump_dout : dl_dout;
 // that keep their save in flash memory (many reproduction cartridges): their games read the
 // save from ROM addresses the header does not cover and program the flash through ROM writes
 // with status reads, which a ROM copy cannot follow.
-wire backend_cart_rd = ~cart_direct & cart_rd;
-wire backend_cart_wr = ~cart_direct & cart_wr;
+//
+// Probe (diagnostics, tests/probe): a test program started from a ROM file writes Ax to FF7F
+// and from then on has the cartridge in the slot on its bus exactly like "Direct". With Bx the
+// pins stay driven but every access goes to the program's own (emulated) cartridge again, where
+// it keeps its results in the save RAM; any other value lets go of the pins. The low four bits
+// choose the timing on the pins (cart_tv), so one run can compare them on a real cartridge:
+//   bit 0  /WR falls one clock late, address, data and /CS are held two clocks after it
+//   bit 1  A0-A7 follow the CPU all the time (else only during an access)
+//   bit 2  /RD is low between accesses, as on a Game Boy (else high)
+//   bit 3  /CS follows the address all the time (else only during an access)
+// "Play Cartridge" uses the timing of cart_tv_play.
+localparam [3:0] cart_tv_play = 4'b0011;
+wire [7:0] probe_ctl;
+wire       probe_bus    = ~cart_physical_mode & (probe_ctl[7:5] == 3'b101);
+wire       probe_on     = probe_bus & ~probe_ctl[4];
+wire [3:0] cart_tv      = probe_bus ? probe_ctl[3:0] : cart_tv_play;
+wire       cart_bus_on  = cart_physical_mode | probe_bus;  // the core drives the cartridge pins
+wire       cart_dir_bus = cart_direct | probe_on;          // every access goes to the cartridge
+wire backend_cart_rd = ~cart_dir_bus & cart_rd;
+wire backend_cart_wr = ~cart_dir_bus & cart_wr;
 wire cart_is_cram    = ~nCS & ~cart_addr[14];           // A000-BFFF
 wire cart_is_reg_wr  = cart_wr & ~cart_a15;             // write to 0000-7FFF
-wire cart_live_sel   = cart_direct ? (cart_rd | cart_wr)
-                                   : ((cart_rd & cart_is_cram) | (cart_wr & (cart_is_cram | cart_is_reg_wr)));
-wire cart_cram_live  = cart_physical_mode & cart_rd & (cart_is_cram | cart_direct);
+wire cart_live_sel   = cart_dir_bus ? (cart_rd | cart_wr)
+                     : cart_physical_mode & ((cart_rd & cart_is_cram) | (cart_wr & (cart_is_cram | cart_is_reg_wr)));
+wire cart_cram_live  = cart_rd & (cart_dir_bus | (cart_physical_mode & cart_is_cram));
 // "Protect Cartridge Save": a write to the cartridge's RAM area (A000-BFFF) never reaches the
 // cartridge. Mapper registers (0000-7FFF) stay writable, the game could not bank switch otherwise.
 wire cart_wr_blocked = cart_protect & cart_wr & ~nCS & ~cart_addr[14];
-wire cart_access = cart_physical_mode & cart_live_sel & ~cart_wr_blocked & ~bm_busy;
+wire cart_access = cart_bus_on & cart_live_sel & ~(cart_wr_blocked & ~probe_on) & ~bm_busy;
 wire cart_read_access = cart_access & ~cart_wr;
 wire cart_write_access = cart_access & cart_wr;
 
@@ -909,12 +927,12 @@ always_ff @(posedge clk_sys) begin
     cart_hold_cnt2 <= cart_hold_cnt2 - 1'd1;
   end
 end
-wire cart_wr_pulse = cart_write_access & cart_wr_seen;
-wire cart_hold     = cart_physical_mode & ~cart_access & ~bm_busy & (cart_hold_cnt2 != 0);
+wire cart_wr_pulse = cart_write_access & (cart_wr_seen | ~cart_tv[0]);
+wire cart_hold     = cart_bus_on & cart_tv[0] & ~cart_access & ~bm_busy & (cart_hold_cnt2 != 0);
 wire [5:0] cart_phi_period_m1 = speed ? 6'd15 : 6'd31;
 wire [5:0] cart_phi_high_m1 = speed ? 6'd11 : 6'd23;
-wire cart_phi_fall = cart_physical_mode && (cart_phi_counter == cart_phi_high_m1);
-wire cart_phi_rise = cart_physical_mode && (cart_phi_counter == cart_phi_period_m1);
+wire cart_phi_fall = cart_bus_on && (cart_phi_counter == cart_phi_high_m1);
+wire cart_phi_rise = cart_bus_on && (cart_phi_counter == cart_phi_period_m1);
 
 wire  [1:0] sdram_ds     =  cart_download ? 2'b11 : {mbc_addr[0], ~mbc_addr[0]};
 wire [15:0] sdram_do;
@@ -966,29 +984,30 @@ wire RTC_inuse;
 
 assign cart_wait_n = 1'b1;
 assign cart_do = cart_cram_live ? cart_tran_bank1 : cart_do_backend;
-assign cart_oe = cart_cram_live ? 1'b1            : cart_direct ? 1'b0 : cart_oe_backend;
+assign cart_oe = cart_cram_live ? 1'b1            : cart_dir_bus ? 1'b0 : cart_oe_backend;
 
 assign cart_tran_bank3     = bm_busy            ? bm_a[7:0]
                            : cart_hold          ? cart_hold_a[7:0]
-                           : cart_physical_mode ? cart_addr[7:0] : {6'hzz, rumble_cart_rumble, 1'bz};
+                           : (cart_bus_on & (cart_tv[1] | cart_access)) ? cart_addr[7:0]
+                           : {6'hzz, rumble_cart_rumble, 1'bz};
 assign cart_tran_bank3_dir = 1'b1;
 
-assign cart_tran_bank2     = !cart_physical_mode ? 8'hzz
+assign cart_tran_bank2     = !cart_bus_on        ? 8'hzz
                            : bm_busy             ? bm_a[15:8]
                            : cart_hold           ? cart_hold_a[15:8] : {cart_a15, cart_addr[14:8]};
-assign cart_tran_bank2_dir = cart_physical_mode;
+assign cart_tran_bank2_dir = cart_bus_on;
 
 wire cart_data_drive       = bm_busy ? bm_dout_en : (cart_write_access | cart_hold);
 assign cart_tran_bank1     = !cart_data_drive ? 8'hzz : bm_busy ? bm_dout : cart_hold ? cart_hold_d : cart_di;
 assign cart_tran_bank1_dir = cart_data_drive;
 
 // {PHI, /WR, /RD, /CS}
-assign cart_tran_bank0     = !cart_physical_mode ? {1'bz, rumble_cart_wr, 2'hz}
+assign cart_tran_bank0     = !cart_bus_on        ? {1'bz, rumble_cart_wr, 2'hz}
                            : bm_busy             ? {cart_phi, bm_wr_n, bm_rd_n, bm_cs_n}
                            : {cart_phi,
                               cart_access ? ~cart_wr_pulse : cart_hold ? 1'b1 : rumble_cart_wr,
-                              cart_access ? cart_wr : 1'b1,
-                              cart_access ? nCS : cart_hold ? cart_hold_cs : 1'b1};
+                              cart_access ? cart_wr : cart_hold ? 1'b1 : ~cart_tv[2],
+                              cart_access ? nCS : cart_hold ? cart_hold_cs : cart_tv[3] ? nCS : 1'b1};
 assign cart_tran_bank0_dir = 1'b1;
 
 cart_bus cart_bus
@@ -1238,7 +1257,7 @@ cart_top cart
 );
 
 always_ff @(posedge clk_sys) begin
-  if (reset || !cart_physical_mode) begin
+  if (reset || !cart_bus_on) begin
     cart_phi_counter <= 6'd0;
     cart_speed_prev  <= speed;
     cart_phi         <= 1'b1;
@@ -1325,6 +1344,7 @@ gb gb
   .cart_wait_n            ( cart_wait_n             ),
 
   .nCS                    ( nCS                     ),
+  .probe_ctl              ( probe_ctl               ),
 
   .boot_gba_en            ( gba_en                  ),
   .fast_boot_en           ( 0                       ),

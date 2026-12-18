@@ -45,6 +45,9 @@ module gb (
 	// WRAM or Cart RAM CS
 	output nCS,
 
+	// diagnostics: what the program last wrote to FF7F (see tests/probe)
+	output reg [7:0] probe_ctl,
+
 	input cgb_boot_download,
 	input dmg_boot_download,
 	input sgb_boot_download,
@@ -513,6 +516,13 @@ always @(posedge clk_sys) begin
 		if (sel_FF74) FF74 <= cpu_do;
 		if (sel_FF75) FF75 <= cpu_do[6:4];
 	end
+end
+
+// FF7F: write only, not part of a savestate. A test program uses it to reach a cartridge in
+// the slot while it runs from a ROM file itself (core_top, "probe").
+always @(posedge clk_sys) begin
+	if (reset) probe_ctl <= 8'd0;
+	else if (ce_cpu && !cpu_wr_n_edge && cpu_addr == 16'hff7f) probe_ctl <= cpu_do;
 end
 
 // --------------------------------------------------------------------
