@@ -884,33 +884,6 @@ wire cart_wr_blocked = cart_protect & cart_wr & ~nCS & ~cart_addr[14];
 wire cart_access = cart_physical_mode & cart_live_sel & ~cart_wr_blocked & ~bm_busy;
 wire cart_read_access = cart_access & ~cart_wr;
 wire cart_write_access = cart_access & cart_wr;
-
-// Timing of the game's own writes on the cartridge pins. The core's write strobe (cart_wr) starts
-// and ends on the same clock edges as its address and data. A cartridge needs more: flash memory
-// (reproduction cartridges) takes the address on the falling edge of /WR and the data on the
-// rising edge. So
-//  - the address pins follow the CPU all the time, not only during an access,
-//  - /WR falls one clock after the strobe begins and rises with its end,
-//  - address, data and /CS stay on the pins for two more clocks (cart_hold).
-// The CPU leaves at least one T state (4 clocks in double speed mode) before the next access.
-logic        cart_wr_seen = 0;
-logic [1:0]  cart_hold_cnt2 = 0;
-logic [15:0] cart_hold_a;
-logic [7:0]  cart_hold_d;
-logic        cart_hold_cs;
-always_ff @(posedge clk_sys) begin
-  cart_wr_seen <= cart_write_access;
-  if (cart_write_access) begin
-    cart_hold_cnt2 <= 2'd2;
-    cart_hold_a    <= {cart_a15, cart_addr[14:0]};
-    cart_hold_d    <= cart_di;
-    cart_hold_cs   <= nCS;
-  end else if (cart_hold_cnt2 != 0) begin
-    cart_hold_cnt2 <= cart_hold_cnt2 - 1'd1;
-  end
-end
-wire cart_wr_pulse = cart_write_access & cart_wr_seen;
-wire cart_hold     = cart_physical_mode & ~cart_access & ~bm_busy & (cart_hold_cnt2 != 0);
 wire [5:0] cart_phi_period_m1 = speed ? 6'd15 : 6'd31;
 wire [5:0] cart_phi_high_m1 = speed ? 6'd11 : 6'd23;
 wire cart_phi_fall = cart_physical_mode && (cart_phi_counter == cart_phi_high_m1);
@@ -968,27 +941,25 @@ assign cart_wait_n = 1'b1;
 assign cart_do = cart_cram_live ? cart_tran_bank1 : cart_do_backend;
 assign cart_oe = cart_cram_live ? 1'b1            : cart_direct ? 1'b0 : cart_oe_backend;
 
-assign cart_tran_bank3     = bm_busy            ? bm_a[7:0]
-                           : cart_hold          ? cart_hold_a[7:0]
-                           : cart_physical_mode ? cart_addr[7:0] : {6'hzz, rumble_cart_rumble, 1'bz};
+assign cart_tran_bank3     = bm_busy     ? bm_a[7:0]
+                           : cart_access ? cart_addr[7:0] : {6'hzz, rumble_cart_rumble, 1'bz};
 assign cart_tran_bank3_dir = 1'b1;
 
 assign cart_tran_bank2     = !cart_physical_mode ? 8'hzz
-                           : bm_busy             ? bm_a[15:8]
-                           : cart_hold           ? cart_hold_a[15:8] : {cart_a15, cart_addr[14:8]};
+                           : bm_busy             ? bm_a[15:8] : {cart_a15, cart_addr[14:8]};
 assign cart_tran_bank2_dir = cart_physical_mode;
 
-wire cart_data_drive       = bm_busy ? bm_dout_en : (cart_write_access | cart_hold);
-assign cart_tran_bank1     = !cart_data_drive ? 8'hzz : bm_busy ? bm_dout : cart_hold ? cart_hold_d : cart_di;
+wire cart_data_drive       = bm_busy ? bm_dout_en : cart_write_access;
+assign cart_tran_bank1     = !cart_data_drive ? 8'hzz : bm_busy ? bm_dout : cart_di;
 assign cart_tran_bank1_dir = cart_data_drive;
 
 // {PHI, /WR, /RD, /CS}
 assign cart_tran_bank0     = !cart_physical_mode ? {1'bz, rumble_cart_wr, 2'hz}
                            : bm_busy             ? {cart_phi, bm_wr_n, bm_rd_n, bm_cs_n}
                            : {cart_phi,
-                              cart_access ? ~cart_wr_pulse : cart_hold ? 1'b1 : rumble_cart_wr,
+                              cart_access ? ~cart_wr : rumble_cart_wr,
                               cart_access ? cart_wr : 1'b1,
-                              cart_access ? nCS : cart_hold ? cart_hold_cs : 1'b1};
+                              cart_access ? nCS : 1'b1};
 assign cart_tran_bank0_dir = 1'b1;
 
 cart_bus cart_bus
