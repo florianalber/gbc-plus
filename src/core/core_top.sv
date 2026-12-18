@@ -522,7 +522,8 @@ synch_3               s12 (ioctl_download,        ioctl_download_s,   clk_sys);
 
 logic sgb_en, rumble_en, originalcolors, ff_snd_en, ff_en, sgb_border_en, gba_en, audio_no_pops;
 logic [1:0] ff_speed;
-logic ff_latch_en, cart_protect, rewind_en, cart_backup_en;
+logic ff_latch_en, cart_protect, rewind_en, cart_backup_en, cart_direct_en;
+logic cart_direct = 0;   // this Play Cartridge session runs on the live bus, latched at its start
 logic [1:0] tint;
 
 always_comb begin
@@ -540,6 +541,7 @@ always_comb begin
   audio_no_pops  = run_settings_s[7];
   ff_speed       = run_settings_s[9:8]; // 0 = 2x, 1 = 3x, 2/3 = unpaced
   ff_latch_en    = run_settings_s[10];  // a short tap keeps fast forward on
+  cart_direct_en = run_settings_s[14];  // physical cartridge: live bus, no ROM copy
   rewind_en      = run_settings_s[12];  // rewind on the left trigger
   cart_backup_en = run_settings_s[13];  // physical cartridge: copy its save to the SD card at start
   cart_protect   = run_settings_s[11];  // physical cartridge: no writes to its save RAM
@@ -696,7 +698,7 @@ save_handler save_handler
     .clk        ( clk_sys                           ),
     .reset      ( reset | ~loading_done             ),
 
-    .enable     ( rewind_en                         ),
+    .enable     ( rewind_en & ~cart_direct          ),
     .button     ( rewind_button                     ),
     .hold_off   ( inmenu_s | cart_save_busy         ),
     .vsync      ( lcd_vsync                         ),
@@ -863,12 +865,19 @@ assign ioctl_dout = dump_active ? dump_dout : dl_dout;
 // to the cartridge, which keeps its RAM enable and RAM bank in step.
 
 
-wire backend_cart_rd = cart_rd;
-wire backend_cart_wr = cart_wr;
+//
+// "Cartridge Mode: Direct" (cart_direct) is the original way instead: nothing is copied, every
+// access goes to the cartridge and the emulated mapper stays out of it. Needed for cartridges
+// that keep their save in flash memory (many reproduction cartridges): their games read the
+// save from ROM addresses the header does not cover and program the flash through ROM writes
+// with status reads, which a ROM copy cannot follow.
+wire backend_cart_rd = ~cart_direct & cart_rd;
+wire backend_cart_wr = ~cart_direct & cart_wr;
 wire cart_is_cram    = ~nCS & ~cart_addr[14];           // A000-BFFF
 wire cart_is_reg_wr  = cart_wr & ~cart_a15;             // write to 0000-7FFF
-wire cart_live_sel   = (cart_rd & cart_is_cram) | (cart_wr & (cart_is_cram | cart_is_reg_wr));
-wire cart_cram_live  = cart_physical_mode & cart_rd & cart_is_cram;
+wire cart_live_sel   = cart_direct ? (cart_rd | cart_wr)
+                                   : ((cart_rd & cart_is_cram) | (cart_wr & (cart_is_cram | cart_is_reg_wr)));
+wire cart_cram_live  = cart_physical_mode & cart_rd & (cart_is_cram | cart_direct);
 // "Protect Cartridge Save": a write to the cartridge's RAM area (A000-BFFF) never reaches the
 // cartridge. Mapper registers (0000-7FFF) stay writable, the game could not bank switch otherwise.
 wire cart_wr_blocked = cart_protect & cart_wr & ~nCS & ~cart_addr[14];
@@ -930,7 +939,7 @@ wire RTC_inuse;
 
 assign cart_wait_n = 1'b1;
 assign cart_do = cart_cram_live ? cart_tran_bank1 : cart_do_backend;
-assign cart_oe = cart_cram_live ? 1'b1            : cart_oe_backend;
+assign cart_oe = cart_cram_live ? 1'b1            : cart_direct ? 1'b0 : cart_oe_backend;
 
 assign cart_tran_bank3     = bm_busy     ? bm_a[7:0]
                            : cart_access ? cart_addr[7:0] : {6'hzz, rumble_cart_rumble, 1'bz};
@@ -1043,11 +1052,14 @@ always_ff @(posedge clk_sys) begin : cart_dump_ctrl
   if (!cart_physical_mode) begin
     cart_dump_seen <= 0;
     cart_dumped    <= 0;
+    cart_direct    <= 0;
     backup_req     <= 0;
   end else if (!cart_dump_seen) begin
     if (pll_core_locked_s && reset_n_s && !ioctl_download_s) begin
       cart_dump_seen <= 1;
-      dump_start     <= 1;
+      cart_direct    <= cart_direct_en;
+      cart_dumped    <= cart_direct_en;   // nothing to copy
+      dump_start     <= ~cart_direct_en;
     end
   end else if (dump_active_1 && !dump_active) begin
     cart_dumped <= 1;
@@ -1069,7 +1081,7 @@ always_ff @(posedge clk_sys) begin : cart_dump_ctrl
     endcase
   end
 
-  if (cart_physical_mode && cart_dumped && ((reset_1 && !reset) || load_1)) replay_start <= 1;
+  if (cart_physical_mode && cart_dumped && !cart_direct && ((reset_1 && !reset) || load_1)) replay_start <= 1;
 
   // a Memory or Sleep save waits for the same window, but for two seconds at most
   if (!cart_save_busy)        cart_hold_cnt <= 0;
