@@ -892,11 +892,16 @@ assign ioctl_dout = dump_active ? dump_dout : dl_dout;
 //   bit 3  /CS follows the address all the time (else only during an access)
 // "Play Cartridge" uses the timing of cart_tv_play.
 localparam [3:0] cart_tv_play = 4'b0000;   // the original core's timing
-wire [7:0] probe_ctl;
+wire [7:0] probe_ctl, probe_opt;
+// FF7E bit 0 (cart_regpins): every cartridge pin comes straight from a flip-flop, one clock later
+// than otherwise. Without it /WR, /RD, /CS, the address and the data enable are outputs of logic
+// whose inputs change together, so they can carry pulses of a nanosecond or so.
+localparam cart_regpins_play = 1'b0;
 wire       cart_phys    = cart_physical_mode & ~cart_probe; // a game runs from the cartridge
 wire       probe_bus    = ~cart_phys & (probe_ctl[7:5] == 3'b101);
 wire       probe_on     = probe_bus & ~probe_ctl[4];
 wire [3:0] cart_tv      = probe_bus ? probe_ctl[3:0] : cart_tv_play;
+wire       cart_regpins = probe_bus ? probe_opt[0]   : cart_regpins_play;
 wire       cart_bus_on  = cart_phys | probe_bus;           // the core drives the cartridge pins
 wire       cart_dir_bus = cart_direct | probe_on;          // every access goes to the cartridge
 wire backend_cart_rd = ~cart_dir_bus & cart_rd;
@@ -996,28 +1001,44 @@ assign cart_wait_n = 1'b1;
 assign cart_do = cart_cram_live ? cart_tran_bank1 : cart_do_backend;
 assign cart_oe = cart_cram_live ? 1'b1            : cart_dir_bus ? 1'b0 : cart_oe_backend;
 
-assign cart_tran_bank3     = bm_busy            ? bm_a[7:0]
-                           : cart_hold          ? cart_hold_a[7:0]
-                           : (cart_bus_on & (cart_tv[1] | cart_access)) ? cart_addr[7:0]
+wire cart_data_drive = bm_busy ? bm_dout_en : (cart_write_access | cart_hold);
+wire [7:0] cart_pin_d = bm_busy ? bm_dout : cart_hold ? cart_hold_d : cart_di;
+wire [15:0] cart_pin_a = bm_busy   ? bm_a
+                       : cart_hold ? cart_hold_a : {cart_a15, cart_addr[14:0]};
+// {PHI, /WR, /RD, /CS}
+wire [3:0] cart_pin_c = bm_busy ? {cart_phi, bm_wr_n, bm_rd_n, bm_cs_n}
+                      : {cart_phi,
+                         cart_access ? ~cart_wr_pulse : cart_hold ? 1'b1 : rumble_cart_wr,
+                         cart_access ? cart_wr : cart_hold ? 1'b1 : ~cart_tv[2],
+                         cart_access ? nCS : cart_hold ? cart_hold_cs : cart_tv[3] ? nCS : 1'b1};
+
+logic        cart_reg_on = 0, cart_reg_dd = 0;
+logic [15:0] cart_reg_a;
+logic [7:0]  cart_reg_d;
+logic [3:0]  cart_reg_c = 4'b1111;
+always_ff @(posedge clk_sys) begin
+  cart_reg_on <= cart_bus_on & cart_regpins;
+  cart_reg_dd <= cart_data_drive;
+  cart_reg_a  <= cart_pin_a;
+  cart_reg_d  <= cart_pin_d;
+  cart_reg_c  <= cart_pin_c;
+end
+wire cart_reg = cart_reg_on & cart_bus_on & cart_regpins;
+
+assign cart_tran_bank3     = cart_reg ? cart_reg_a[7:0]
+                           : (bm_busy | cart_hold | (cart_bus_on & (cart_tv[1] | cart_access))) ? cart_pin_a[7:0]
                            : {6'hzz, rumble_cart_rumble, 1'bz};
 assign cart_tran_bank3_dir = 1'b1;
 
-assign cart_tran_bank2     = !cart_bus_on        ? 8'hzz
-                           : bm_busy             ? bm_a[15:8]
-                           : cart_hold           ? cart_hold_a[15:8] : {cart_a15, cart_addr[14:8]};
+assign cart_tran_bank2     = !cart_bus_on ? 8'hzz : cart_reg ? cart_reg_a[15:8] : cart_pin_a[15:8];
 assign cart_tran_bank2_dir = cart_bus_on;
 
-wire cart_data_drive       = bm_busy ? bm_dout_en : (cart_write_access | cart_hold);
-assign cart_tran_bank1     = !cart_data_drive ? 8'hzz : bm_busy ? bm_dout : cart_hold ? cart_hold_d : cart_di;
-assign cart_tran_bank1_dir = cart_data_drive;
+wire cart_dd               = cart_reg ? cart_reg_dd : cart_data_drive;
+assign cart_tran_bank1     = !cart_dd ? 8'hzz : cart_reg ? cart_reg_d : cart_pin_d;
+assign cart_tran_bank1_dir = cart_dd;
 
-// {PHI, /WR, /RD, /CS}
-assign cart_tran_bank0     = !cart_bus_on        ? {1'bz, rumble_cart_wr, 2'hz}
-                           : bm_busy             ? {cart_phi, bm_wr_n, bm_rd_n, bm_cs_n}
-                           : {cart_phi,
-                              cart_access ? ~cart_wr_pulse : cart_hold ? 1'b1 : rumble_cart_wr,
-                              cart_access ? cart_wr : cart_hold ? 1'b1 : ~cart_tv[2],
-                              cart_access ? nCS : cart_hold ? cart_hold_cs : cart_tv[3] ? nCS : 1'b1};
+assign cart_tran_bank0     = !cart_bus_on ? {1'bz, rumble_cart_wr, 2'hz}
+                           : cart_reg     ? cart_reg_c : cart_pin_c;
 assign cart_tran_bank0_dir = 1'b1;
 
 cart_bus cart_bus
@@ -1359,6 +1380,7 @@ gb gb
 
   .nCS                    ( nCS                     ),
   .probe_ctl              ( probe_ctl               ),
+  .probe_opt              ( probe_opt               ),
 
   .boot_gba_en            ( gba_en                  ),
   .fast_boot_en           ( 0                       ),

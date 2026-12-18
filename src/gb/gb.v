@@ -47,6 +47,7 @@ module gb (
 
 	// diagnostics: what the program last wrote to FF7F (see tests/probe)
 	output reg [7:0] probe_ctl,
+	output reg [7:0] probe_opt,   // FF7E
 
 	input cgb_boot_download,
 	input dmg_boot_download,
@@ -521,8 +522,13 @@ end
 // FF7F: write only, not part of a savestate. A test program uses it to reach a cartridge in
 // the slot while it runs from a ROM file itself (core_top, "probe").
 always @(posedge clk_sys) begin
-	if (reset) probe_ctl <= 8'd0;
-	else if (ce_cpu && !cpu_wr_n_edge && cpu_addr == 16'hff7f) probe_ctl <= cpu_do;
+	if (reset) begin
+		probe_ctl <= 8'd0;
+		probe_opt <= 8'd0;
+	end else if (ce_cpu && !cpu_wr_n_edge) begin
+		if (cpu_addr == 16'hff7f) probe_ctl <= cpu_do;
+		if (cpu_addr == 16'hff7e) probe_opt <= cpu_do;
+	end
 end
 
 // --------------------------------------------------------------------
