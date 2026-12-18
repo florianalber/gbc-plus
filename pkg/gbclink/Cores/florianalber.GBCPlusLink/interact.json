@@ -34,14 +34,14 @@
       },
       {
         "name": "Small Second Screen",
-        "id": 1012,
+        "id": 1020,
         "type": "check",
         "enabled": true,
         "persist": true,
         "address": "0xF2000000",
-        "mask": "0xFFFFBFFF",
-        "defaultval": "0x00004000",
-        "value": "0x00004000"
+        "mask": "0xFFFF7FFF",
+        "defaultval": "0x00008000",
+        "value": "0x00008000"
       },
       {
         "name": "Enable FF",
@@ -106,6 +106,26 @@
         "mask": "0xFFFFFF7F",
         "defaultval": "0x00000000",
         "value": "0x00000080"
+      },
+      {
+        "name": "Cartridge Mode",
+        "id": 1012,
+        "type": "list",
+        "enabled": true,
+        "persist": true,
+        "address": "0xF2000000",
+        "mask": "0xFFFFBFFF",
+        "defaultval": 0,
+        "options": [
+          {
+            "name": "Copy ROM",
+            "value": "0x0000"
+          },
+          {
+            "name": "Direct (repro)",
+            "value": "0x4000"
+          }
+        ]
       }
     ],
     "messages": []
