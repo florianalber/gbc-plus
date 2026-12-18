@@ -882,7 +882,7 @@ assign ioctl_dout = dump_active ? dump_dout : dl_dout;
 //   bit 2  /RD is low between accesses, as on a Game Boy (else high)
 //   bit 3  /CS follows the address all the time (else only during an access)
 // "Play Cartridge" uses the timing of cart_tv_play.
-localparam [3:0] cart_tv_play = 4'b0011;
+localparam [3:0] cart_tv_play = 4'b0000;   // the original core's timing
 wire [7:0] probe_ctl;
 wire       probe_bus    = ~cart_physical_mode & (probe_ctl[7:5] == 3'b101);
 wire       probe_on     = probe_bus & ~probe_ctl[4];
