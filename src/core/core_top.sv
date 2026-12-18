@@ -701,7 +701,7 @@ save_handler save_handler
   ///////////////////////////// Rewind /////////////////////////////////
   // Snapshots of the savestate stream go to the two PSRAM chips, see rewind_ctrl.sv.
 
-  wire rewind_button = cont1_key_s[8]; // left trigger
+  wire rewind_button = cont1_key_s[6]; // X, as in GBA Plus
 
   rewind_ctrl rewind_ctrl
   (
@@ -1663,7 +1663,7 @@ speedcontrol speedcontrol
 
 // Hold: on while the button is down. Toggle: every press switches it. The same button and
 // modes serve the 0.5x slow motion speed, as in GBA Plus.
-wire ff_button = cont1_key_s[9]; // right trigger
+wire ff_button = cont1_key_s[7]; // Y, as in GBA Plus
 
 reg fast_forward;
 reg ff_toggle_state = 0;

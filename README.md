@@ -24,7 +24,7 @@ The menu follows GBA Plus: same names, same order.
 
 Always on, without a setting: Rewind, rumble, and the copy of a cartridge's save to the SD card.
 
-Buttons: right trigger = Fast Forward, left trigger = Rewind.
+Buttons: Y = Fast Forward, X = Rewind, as in GBA Plus.
 
 ## Features
 
