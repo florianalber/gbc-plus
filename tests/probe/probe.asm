@@ -9,15 +9,16 @@
 ; Results go to the screen and to this program's own save file (128 KiB):
 ;   0000-3FFF  cartridge ROM bank 0
 ;   4000-BFFF  cartridge RAM banks 0-3
-;   C000-C7FF  info page (below)
-;   10000-1FFFF up to four ROM banks beyond bank 127 that are neither empty nor a mirror
+;   C000-C7FF  info page
 ;
-; Info page: 000 "GBCPROBE01", 010 phase reached, 011 value of the unused RAM bytes, 012 1 = they
-; are unused, 020 header 0100-014F, 070 numbers of the four extra banks, 078 ROM 0000-0003,
-; 080 RAM A000-A00F of banks 0-3, 0C0 RAM BF80-BF8F of banks 0-3, 100 results (32 bytes for each
-; of eight runs: timing, speed, bank mismatches, write errors pattern 1, pattern 2, restore,
-; other banks touched, 1 = write test ran, ..., 16: four ID reads of four bytes), 400 sum of
-; every ROM bank (16 bit, low byte first).
+; Info page: 000 "GBCPROBE02", 010 phase reached, 011 value of the unused RAM bytes, 012 1 = they
+; are unused, 020 header 0100-014F, 078 ROM 0000-0003, 080 RAM A000-A00F of banks 0-3, 0C0 RAM
+; BF80-BF8F of banks 0-3 (all read before anything else), 100 results, 32 bytes for each of
+; sixteen runs: 0 timing, 1 bit 0 double speed, bit 1 pins from flip-flops, 2 bank mismatches,
+; 3-6 write errors (pattern 1, pattern 2, restore, other banks touched), 7 write test ran,
+; 8 state lost (of ITER/4 tries), 9-12 A000-A003 read then, 13 not back after setting enable and
+; bank again, 14-17 A000 with RAM off, 18-21 bank 4, 22-25 bank 8, 26-29 flash ID (AAA/555),
+; 30 first bank (plus 1) of a mismatch, 31 the byte read there.
 
 DEF rP1    EQU $FF00
 DEF rIE    EQU $FFFF
@@ -32,6 +33,7 @@ DEF rVBK   EQU $FF4F
 DEF rBCPS  EQU $FF68
 DEF rBCPD  EQU $FF69
 DEF rPROBE EQU $FF7F
+DEF rOPT   EQU $FF7E
 
 DEF INFO     EQU $D000
 DEF SUMS     EQU INFO + $400
@@ -43,10 +45,14 @@ DEF wSel     EQU $D904
 DEF wCfg     EQU $D905
 DEF wSum     EQU $D906
 DEF wRes     EQU $D908
+DEF wLiveEn  EQU $D90A
+DEF wLiveRB  EQU $D90B
+DEF wLeak    EQU $D910
+DEF wBad     EQU $D918
 
-; BANKSTEP: only every n-th bank is summed (a short run for the simulator)
-IF !DEF(BANKSTEP)
-DEF BANKSTEP EQU 1
+; ITER: repeats of the bank test (a short run for the simulator has fewer)
+IF !DEF(ITER)
+DEF ITER EQU 256
 ENDC
 
 MACRO SETCUR ; row, column
@@ -172,21 +178,17 @@ RamRom:
 LOAD "ram code", WRAM0[$C000]
 RamStart:
 RamEntry:
-    SAY 0, 0, "GBC PLUS PROBE 1"
+    SAY 0, 0, "GBC PLUS PROBE 2"
     ld hl, Magic
     ld de, INFO
     ld b, 10
     call CopyB
-    ld hl, INFO + $70
-    ld a, $FF
-REPT 8
-    ld [hl+], a
-ENDR
     xor a
     ld [wVar], a
+    ldh [rOPT], a
     call LiveOn
 
-    ; ---- header
+    ; ---- header, and the reference bytes before anything else touches the cartridge
     ld hl, $0100
     ld de, INFO + $20
     ld b, $50
@@ -195,32 +197,6 @@ ENDR
     ld de, INFO + $78
     ld b, 4
     call CopyB
-    SETCUR 1, 0
-    ld hl, INFO + $54
-    ld b, 16
-.title
-    ld a, [hl+]
-    cp $20
-    jr c, .dot
-    cp $60
-    jr c, .put
-.dot
-    ld a, "."
-.put
-    call PutC
-    dec b
-    jr nz, .title
-    SAY 2, 0, "TYP "
-    ld a, [INFO + $67]
-    call PutHex
-    SAYC " ROM "
-    ld a, [INFO + $68]
-    call PutHex
-    SAYC " RAM "
-    ld a, [INFO + $69]
-    call PutHex
-
-    ; ---- save RAM: reference bytes, then all four banks
     ld a, $0A
     ld [$0000], a
     ld de, INFO + $80
@@ -263,11 +239,14 @@ ENDR
     ld a, e
     ld [INFO + $12], a
 
-    SAY 3, 0, "RAM COPY "
+    SAY 1, 0, "COPY RAM "
+    ld a, $0A
+    ld [wLiveEn], a
     ld c, 0
 .ram
     ld a, c
     ld [$4000], a
+    ld [wLiveRB], a
     add 2
     ld [wDstBank], a
     push bc
@@ -284,13 +263,14 @@ ENDR
     cp 4
     jr nz, .ram
     xor a
+    ld [wLiveEn], a
+    ld [wLiveRB], a
     ld [$4000], a
     ld [$0000], a
     ld a, 1
     call SaveInfo
 
-    ; ---- ROM bank 0
-    SAY 4, 0, "ROM COPY "
+    SAYC " ROM"
     xor a
     ld [wDstBank], a
     ld hl, $0000
@@ -302,148 +282,20 @@ ENDR
     ld de, $A000
     ld b, $20
     call CopyPages
-    SAYC "0"
     ld a, 2
     call SaveInfo
 
-    ; ---- sum of every bank
-    SAY 5, 0, "SUMS "
-    call ToggleSpeed
-    ld bc, 0
-.sums
-    ld a, b
-    ld [$3000], a
-    ld a, c
-    ld [$2100], a
-    and $0F
-    jr nz, .sumsnp
-    SETCUR 5, 5
-    ld a, b
-    call PutHex
-    ld a, c
-    call PutHex
-.sumsnp
-    push bc
-    call SumBank
-    pop bc
-    ld h, b
-    ld l, c
-    add hl, hl
-    ld a, h
-    add HIGH(SUMS)
-    ld h, a
-    ld [hl], e
-    inc hl
-    ld [hl], d
-    ld hl, BANKSTEP
-    add hl, bc
-    ld b, h
-    ld c, l
-    ld a, b
-    cp 2
-    jr nz, .sums
-    call ToggleSpeed
-    ld a, 3
-    call SaveInfo
-
-    ; ---- up to four banks beyond 127 that hold something of their own
-    SAY 6, 0, "EXTRA "
-    xor a
-    ld [wSel], a
-    ld bc, 128
-.extra
-    ld h, b
-    ld l, c
-    call GetSum
-    ld a, d
-    or e
-    jp z, .exnext           ; all zero, or never summed
-    ld a, d
-    cp $C0
-    jr nz, .ex1
-    ld a, e
-    or a
-    jp z, .exnext           ; all FF
-.ex1
-    ld a, e
-    ld [wSum], a
-    ld a, d
-    ld [wSum + 1], a
-    ld h, 0
-    ld a, c
-    and $7F
-    ld l, a
-    call GetSum
-    call CmpSum
-    jp z, .exnext           ; mirror of the first 2 MiB
-    ld a, b
-    or a
-    jr z, .extake
-    ld h, 0
-    ld l, c
-    call GetSum
-    call CmpSum
-    jp z, .exnext           ; mirror of the first 4 MiB
-.extake
-    ld a, [wSel]
-    add a
-    add LOW(INFO + $70)
-    ld l, a
-    ld h, HIGH(INFO + $70)
-    ld [hl], c
-    inc hl
-    ld [hl], b
-    ld a, b
-    ld [$3000], a
-    ld a, c
-    ld [$2100], a
-    ld a, b
-    call PutHexDigit
-    ld a, c
-    call PutHex
-    ld a, " "
-    call PutC
-    push bc
-    ld a, [wSel]
-    add a
-    add 8
-    ld [wDstBank], a
-    ld hl, $4000
-    ld de, $A000
-    ld b, $20
-    call CopyPages
-    ld a, [wDstBank]
-    inc a
-    ld [wDstBank], a
-    ld de, $A000
-    ld b, $20
-    call CopyPages
-    pop bc
-    ld a, [wSel]
-    inc a
-    ld [wSel], a
-    cp 4
-    jr z, .exdone
-.exnext
-    inc bc
-    ld a, b
-    cp 2
-    jp nz, .extra
-.exdone
-    xor a
-    ld [$3000], a
-    inc a
-    ld [$2100], a
-    ld a, 4
-    call SaveInfo
-
-    ; ---- four timings at both speeds
+    ; ---- sixteen runs: four timings, two speeds, pins from logic or from flip-flops
+    SAY 1, 0, "TESTS               "
     xor a
     ld [wCfg], a
 .cfg
     ld a, [wCfg]
-    cp 4
+    or a
+    jr z, .nospeed
+    and 3
     call z, ToggleSpeed
+.nospeed
     ld a, [wCfg]
     and 3
     ld e, a
@@ -452,13 +304,22 @@ ENDR
     add hl, de
     ld a, [hl]
     ld [wVar], a
+    ld a, [wCfg]
+    swap a
+    rlca
+    and 1
+    ldh [rOPT], a
     call LiveOn
     ; result pointer = INFO + $100 + 32 * run
     ld a, [wCfg]
-    swap a
-    add a
     ld l, a
-    ld h, HIGH(INFO + $100)
+    ld h, 0
+REPT 5
+    add hl, hl
+ENDR
+    ld a, h
+    add HIGH(INFO + $100)
+    ld h, a
     ld a, l
     ld [wRes], a
     ld a, h
@@ -473,16 +334,17 @@ ENDR
     call TestBanks
     pop hl
     ld [hl+], a
+    ld b, a
     ld a, [INFO + $12]
     or a
     jr z, .nowrite
-    ld a, [hl-]             ; bank switching wrong: leave the RAM alone
-    ld a, [hl+]
+    ld a, b                 ; bank switching wrong: leave the RAM alone
     or a
     jr nz, .nowrite
     call TestWrite
 .nowrite
-    call TestFlash
+    call TestLeak
+    call TestMore
     xor a
     ld [$4000], a
     ld [$0000], a
@@ -492,16 +354,16 @@ ENDR
     ld a, [wCfg]
     inc a
     ld [wCfg], a
-    cp 8
+    cp 16
     jp nz, .cfg
     call ToggleSpeed
 
     xor a
     ld [wVar], a
+    ldh [rOPT], a
     ld a, 6
     call SaveInfo
-    SAY 16, 0, "DONE. PHOTO, THEN A"
-    SAY 17, 0, "FOR VALUES (4 PAGES)"
+    SAY 1, 0, "DONE. PHOTO, THEN A "
     xor a
     ldh [rPROBE], a
     ld [wCfg], a
@@ -511,9 +373,136 @@ ENDR
     call WaitA
     ld a, [wCfg]
     inc a
-    and 3
+    cp 6
+    jr c, .pg
+    xor a
+.pg
     ld [wCfg], a
     jr .page
+
+Magic:
+    db "GBCPROBE02"
+Timings:
+    db $0, $3, $7, $F
+
+; The cartridge shows RAM bank 1. For a while this program works on its own save RAM only
+; (pins driven, no access meant for the cartridge), then looks whether bank 1 still reads as
+; at the start. Writes: how often not, the first four bytes read then, and how often setting
+; RAM enable and bank again did not bring them back.
+TestLeak:
+    ld a, $0A
+    ld [$0000], a
+    ld a, 1
+    ld [$4000], a
+    xor a
+    ld hl, wLeak
+REPT 7
+    ld [hl+], a
+ENDR
+    ld b, ITER / 4
+.ep
+    call LiveOff
+    ld a, $0A
+    ld [$0000], a
+    ld a, 7
+    ld [$4000], a
+    ld hl, $BF80
+    ld c, 16
+    ld a, $FF
+.w
+    ld [hl+], a
+    dec c
+    jr nz, .w
+    xor a
+    ld [$0000], a
+    call LiveOn
+    call CmpBank1
+    jr z, .ok
+    ld hl, wLeak
+    inc [hl]
+    ld a, [wLeak + 6]
+    or a
+    jr nz, .again
+    inc a
+    ld [wLeak + 6], a
+    ld hl, $A000
+    ld de, wLeak + 1
+    push bc
+    ld b, 4
+    call CopyB
+    pop bc
+.again
+    ld a, $0A
+    ld [$0000], a
+    ld a, 1
+    ld [$4000], a
+    call CmpBank1
+    jr z, .ok
+    ld hl, wLeak + 5
+    inc [hl]
+.ok
+    dec b
+    jr nz, .ep
+    ld a, [wRes]
+    add 8
+    ld e, a
+    ld a, [wRes + 1]
+    ld d, a
+    ld hl, wLeak
+    ld b, 6
+    jp CopyB
+
+; Z if A000-A00F is what bank 1 held at the start
+CmpBank1:
+    ld hl, INFO + $90
+    ld de, $A000
+    ld c, 16
+.l
+    ld a, [de]
+    cp [hl]
+    ret nz
+    inc hl
+    inc e
+    dec c
+    jr nz, .l
+    ret
+
+; four bytes of A000 each: RAM switched off (the 50 written for that is what an undriven bus
+; would give back), bank 4, bank 8; then the flash ID
+TestMore:
+    ld a, [wRes]
+    add 14
+    ld e, a
+    ld a, [wRes + 1]
+    ld d, a
+    ld a, 1
+    ld [$4000], a
+    ld a, $50
+    ld [$0000], a
+    ld hl, $A000
+    ld b, 4
+    call CopyB
+    ld a, $0A
+    ld [$0000], a
+    ld a, 4
+    ld [$4000], a
+    ld hl, $A000
+    ld b, 4
+    call CopyB
+    ld a, 8
+    ld [$4000], a
+    ld hl, $A000
+    ld b, 4
+    call CopyB
+    xor a
+    ld [$4000], a
+    FLASHID $0AAA, $0555, $AA, $55
+    ld a, [wBad]
+    ld [de], a
+    inc de
+    ld a, [wBad + 1]
+    ld [de], a
+    ret
 
 ; waits until A is let go and pressed again
 WaitA:
@@ -541,7 +530,7 @@ ShowPage:
     ld a, [wCfg]
     inc a
     call PutHexDigit
-    SAYC "/4 A: NEXT  "
+    SAYC "/6 A: NEXT  "
     ld a, [wCfg]
     ld h, a
     ld l, 0
@@ -584,10 +573,6 @@ ENDR
     SAY 17, 0, "QUIT FROM THE MENU. "
     ret
 
-Magic:
-    db "GBCPROBE01"
-Timings:
-    db $0, $3, $7, $F
 
 ; ---------------------------------------------------------------------------
 LiveOn:
@@ -659,6 +644,10 @@ CopyPages:
     xor a
     ld [$0000], a
     call LiveOn
+    ld a, [wLiveEn]
+    ld [$0000], a
+    ld a, [wLiveRB]
+    ld [$4000], a
     pop hl
     dec b
     jr nz, CopyPages
@@ -674,50 +663,16 @@ SaveInfo:
     ld b, 8
     jp CopyPages
 
-; DE = 16 bit sum of 4000-7FFF
-SumBank:
-    ld hl, $4000
-    ld de, 0
-.l
-REPT 4
-    ld a, [hl+]
-    add e
-    ld e, a
-    jr nc, .n\@
-    inc d
-.n\@
-ENDR
-    bit 7, h
-    jr z, .l
-    ret
-
-; DE = sum of bank HL
-GetSum:
-    add hl, hl
-    ld a, h
-    add HIGH(SUMS)
-    ld h, a
-    ld e, [hl]
-    inc hl
-    ld d, [hl]
-    ret
-
-; Z if DE = [wSum]
-CmpSum:
-    ld a, [wSum]
-    cp e
-    ret nz
-    ld a, [wSum + 1]
-    cp d
-    ret
-
 ; A = how often (of 1024 bank switches) the first sixteen bytes of a RAM bank were not the
 ; ones read at the start
 TestBanks:
     ld a, $0A
     ld [$0000], a
+    xor a
+    ld [wBad], a
+    ld [wBad + 1], a
     ld d, 0
-    ld e, 0
+    ld e, LOW(ITER)
 .it
     ld c, 0
 .bk
@@ -741,6 +696,16 @@ TestBanks:
     pop de
     jr .next
 .bad
+    ld b, a
+    ld a, [wBad]
+    or a
+    jr nz, .badn
+    ld a, c
+    inc a
+    ld [wBad], a            ; first bank (plus 1) that read differently, and the byte read
+    ld a, b
+    ld [wBad + 1], a
+.badn
     pop de
     inc d
     jr nz, .next
@@ -856,23 +821,11 @@ RdPat:
     ld a, d
     ret
 
-; flash "read ID" in four common spellings; four bytes of ROM 0000-0003 after each
-TestFlash:
-    ld a, [wRes]
-    add 16
-    ld e, a
-    ld a, [wRes + 1]
-    ld d, a
-    FLASHID $0555, $02AA, $AA, $55
-    FLASHID $0AAA, $0555, $AA, $55
-    FLASHID $0555, $02AA, $A9, $56
-    FLASHID $0AAA, $0555, $A9, $56
-    ret
-
-; one line for the run [wCfg]: timing, speed, R: bank mismatches, W: write errors, I: flash ID
+; one line for the run [wCfg]: timing, speed, pins (C logic, R flip-flops), R: bank mismatches,
+; W: write errors, L: how often the cartridge lost its state
 PrintRun:
     ld a, [wCfg]
-    add 7
+    add 2
     ld l, a
     ld h, 0
 REPT 5
@@ -889,12 +842,19 @@ ENDR
     ld h, a
     ld a, [hl+]
     call PutHexDigit
-    ld a, [hl+]
-    or a
+    ld a, [hl]
+    bit 0, a
     ld a, "N"
     jr z, .sp
     ld a, "D"
 .sp
+    call PutC
+    ld a, [hl+]
+    bit 1, a
+    ld a, "C"
+    jr z, .pin
+    ld a, "R"
+.pin
     call PutC
     SAYC " R:"
     ld a, [hl+]
@@ -908,46 +868,19 @@ ENDR
     add [hl]
     inc hl
     ld b, a
-    ld a, [hl]
+    ld a, [hl+]
     or a
     jr nz, .ran
     SAYC "--"
-    jr .id
+    jr .leak
 .ran
     ld a, b
     call PutHex
-.id
-    SAYC " I:"
-    ld a, [wRes]
-    add 16
-    ld l, a
-    ld a, [wRes + 1]
-    ld h, a
-    ld b, 4
-.find
-    ld a, [INFO + $78]
-    cp [hl]
-    jr nz, .found
-    inc hl
-    ld a, [INFO + $79]
-    cp [hl]
-    dec hl
-    jr nz, .found
-    inc hl
-    inc hl
-    inc hl
-    inc hl
-    dec b
-    jr nz, .find
-    SAYC "----"
-    ret
-.found
-    ld a, [hl+]
-    call PutHex
+.leak
+    SAYC " L:"
     ld a, [hl]
     jp PutHex
 
-; ---------------------------------------------------------------------------
 ; prints the text that follows the call. Keeps BC, DE, HL.
 PrintInline:
     push hl
