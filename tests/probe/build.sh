@@ -1,5 +1,5 @@
 #!/bin/sh
-# Builds probe.gbc (and probe-quick.gbc, which sums only four banks, for simulation).
+# Builds probe.gbc (and probe-quick.gbc, which sums only every 64th bank, for simulation).
 # Needs rgbds (https://rgbds.gbdev.io) in the PATH or in $RGBDS.
 set -e
 cd "$(dirname "$0")"
@@ -13,4 +13,4 @@ build() { # name, extra rgbasm options
   rm -f "$n.o"
 }
 build probe
-build probe-quick -D NBANKS=4
+build probe-quick -D BANKSTEP=64

@@ -44,8 +44,9 @@ DEF wCfg     EQU $D905
 DEF wSum     EQU $D906
 DEF wRes     EQU $D908
 
-IF !DEF(NBANKS)
-DEF NBANKS EQU 512
+; BANKSTEP: only every n-th bank is summed (a short run for the simulator)
+IF !DEF(BANKSTEP)
+DEF BANKSTEP EQU 1
 ENDC
 
 MACRO SETCUR ; row, column
@@ -334,12 +335,12 @@ ENDR
     ld [hl], e
     inc hl
     ld [hl], d
-    inc bc
+    ld hl, BANKSTEP
+    add hl, bc
+    ld b, h
+    ld c, l
     ld a, b
-    cp HIGH(NBANKS)
-    jr nz, .sums
-    ld a, c
-    cp LOW(NBANKS)
+    cp 2
     jr nz, .sums
     call ToggleSpeed
     ld a, 3
@@ -685,7 +686,9 @@ TestWrite:
     ld b, 0
     ld c, $5A
     ld e, 17
+    push bc
     call WrPat
+    pop bc
     call RdPat
     pop hl
     ld [hl+], a
@@ -693,7 +696,9 @@ TestWrite:
     ld b, 0
     ld c, $A5
     ld e, 17
+    push bc
     call WrPat
+    pop bc
     call RdPat
     pop hl
     ld [hl+], a
@@ -702,7 +707,9 @@ TestWrite:
     ld b, a
     ld c, 0
     ld e, 0
+    push bc
     call WrPat
+    pop bc
     call RdPat
     pop hl
     ld [hl+], a
@@ -864,8 +871,13 @@ ENDR
     jp PutHex
 
 ; ---------------------------------------------------------------------------
+; prints the text that follows the call. Keeps BC, DE, HL.
 PrintInline:
-    pop hl
+    push hl
+    ld hl, sp + 2
+    ld a, [hl+]
+    ld h, [hl]
+    ld l, a
 .l
     ld a, [hl+]
     or a
@@ -873,7 +885,16 @@ PrintInline:
     call PutC
     jr .l
 .e
-    jp hl
+    push de
+    ld d, h
+    ld e, l
+    ld hl, sp + 4
+    ld [hl], e
+    inc hl
+    ld [hl], d
+    pop de
+    pop hl
+    ret
 
 PutHex:
     push af
