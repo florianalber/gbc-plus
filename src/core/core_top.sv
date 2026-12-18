@@ -563,7 +563,7 @@ always_comb begin
   sgb_en         = 0;
   rewind_en      = 0;
   cart_backup_en = 0;                   // 0x3xxxxxxx belongs to the second save file here
-  pip_en         = run_settings_s[14];  // small picture of the other Game Boy
+  pip_en         = run_settings_s[15];  // small picture of the other Game Boy
 `endif
 end
 
