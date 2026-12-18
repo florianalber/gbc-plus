@@ -26,10 +26,20 @@
 `default_nettype none
 
 module cart_bus #(
-    parameter CYCLE  = 24,   // clocks per bus cycle
-    parameter SAMPLE = 20,   // read: data taken this many clocks after the address
-    parameter WR_LO  = 4,    // write: /WR low from here ...
-    parameter WR_HI  = 16    // ... to here
+    // One bus cycle has the shape of a machine cycle of the Game Boy's CPU at normal speed, as the
+    // core puts it on the pins (and as a reproduction cartridge was measured to need it): address,
+    // PHI low 4 clocks later, /RD or /WR low after 8, /WR high after 16, PHI high after 20,
+    // data taken and /RD high after 24. The numbers are values of the cycle's counter, which
+    // starts one clock after the address; what is done at a count shows on the pins two clocks
+    // after the address plus the count.
+    parameter CYCLE  = 31,   // clocks per bus cycle
+    parameter PHI_LO = 2,    // PHI low from here ...
+    parameter PHI_HI = 18,   // ... to here
+    parameter RD_LO  = 6,    // read: /RD low from here ...
+    parameter RD_HI  = 22,   // ... to here
+    parameter SAMPLE = 23,   // read: the data that was on the pins when /RD rose
+    parameter WR_LO  = 6,    // write: /WR low from here ...
+    parameter WR_HI  = 14    // ... to here
 ) (
     input  wire        clk,
 
@@ -59,6 +69,7 @@ module cart_bus #(
     output reg         bus_rd_n = 1,
     output reg         bus_wr_n = 1,
     output reg         bus_cs_n = 1,   // RAM chip select, low for A000-BFFF
+    output reg         bus_phi = 1,
     output reg  [7:0]  bus_dout = 0,
     output reg         bus_dout_en = 0,
     input  wire [7:0]  bus_din,
@@ -119,21 +130,26 @@ module cart_bus #(
     if (go) begin
       cyc  <= 1;
       tick <= 0;
-      bus_rd_n    <= cyc_wr;
       bus_dout_en <= cyc_wr;
     end else if (cyc) begin
       tick <= tick + 6'd1;
+      if (tick == PHI_LO) bus_phi <= 0;
+      if (tick == PHI_HI) bus_phi <= 1;
       if (cyc_wr) begin
         if (tick == WR_LO) bus_wr_n <= 0;
         if (tick == WR_HI) bus_wr_n <= 1;
-      end else if (tick == SAMPLE) begin
-        rd_data <= din_r;
+      end else begin
+        if (tick == RD_LO)  bus_rd_n <= 0;
+        if (tick == RD_HI)  bus_rd_n <= 1;
+        if (tick == SAMPLE) rd_data  <= din_r;
       end
       if (tick == CYCLE - 2) begin
         cyc         <= 0;
         cyc_done    <= 1;
         bus_dout_en <= 0;
         bus_rd_n    <= 1;
+        bus_wr_n    <= 1;
+        bus_phi     <= 1;
         bus_cs_n    <= 1;
       end
     end
