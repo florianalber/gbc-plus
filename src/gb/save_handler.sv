@@ -1,6 +1,4 @@
-module save_handler #(
-  parameter PROBE_INDEX = 0   // index (not id) of the data slot "Probe Result", 0 = none
-) (
+module save_handler (
   input logic          clk_74a,
   input logic          clk_sys,
   input logic          reset,
@@ -27,8 +25,6 @@ module save_handler #(
 
   input logic          cart_has_save,
   input logic          raw_mode,   // physical cartridge: no save file, reads return the RAM as it is
-  input logic          probe_result, // the probe ran: its RAM goes to the slot "Probe Result"
-  input logic          load_block,   // what the Pocket loads now is not a save: keep it out of the RAM
   input logic  [7:0]   ram_mask_file,
   input logic          cart_download,
   input logic  [31:0]  RTC_timestampOut,
@@ -94,7 +90,6 @@ module save_handler #(
   logic [15:0] rtc_dout;
 
 
-  logic dt_phase = 0;
   always_ff @(posedge clk_74a) begin
     if (reset) begin
       datatable_addr <= 0;
@@ -105,12 +100,8 @@ module save_handler #(
       datatable_addr <= 1 * 2 + 1;
       // Write sram size
       datatable_wren <= 1;
-      dt_phase <= ~dt_phase;
 
-      if (PROBE_INDEX != 0 && dt_phase) begin
-        datatable_addr <= PROBE_INDEX * 2 + 1;
-        datatable_data <= probe_result ? 32'd131072 : 32'd0;
-      end else if(raw_mode) begin
+      if(raw_mode) begin
         datatable_data <= 0;
       end else if(RTC_inuse) begin
         datatable_data <= save_size_bytes + 16;
@@ -162,10 +153,7 @@ module save_handler #(
   end
 
   always_comb begin
-    if (load_block) begin
-      bk_wr     = 0;
-      rtc_wr_in = 0;
-    end else if (loader_addr >= save_size_bytes) begin
+    if (loader_addr >= save_size_bytes) begin
       bk_wr     = 0;
       rtc_wr_in = write_en;
     end else begin

@@ -45,11 +45,7 @@ module gb (
 	// WRAM or Cart RAM CS
 	output nCS,
 
-	// diagnostics: what the program last wrote to FF7F (see tests/probe)
-	output reg [7:0] probe_ctl,
-	output reg [7:0] probe_opt,   // FF7E
-	output reg [7:0] probe_phi,   // FF7D
-	output     bus_sync,          // first clock of T2 of a machine cycle that reads or writes
+	output bus_sync,              // first clock of T2 of a machine cycle that reads or writes
 
 	input cgb_boot_download,
 	input dmg_boot_download,
@@ -319,6 +315,14 @@ always @(posedge clk_sys) begin
 end
 wire cpu_wr_n_edge = ~(old_cpu_wr_n & ~cpu_wr_n);
 
+// The CPU takes /RD or /WR low with the clock enable that ends T1, for every kind of cycle.
+reg sync_rd_n, sync_wr_n;
+always @(posedge clk_sys) begin
+	sync_rd_n <= cpu_rd_n;
+	sync_wr_n <= cpu_wr_n;
+end
+assign bus_sync = (sync_rd_n & ~cpu_rd_n) | (sync_wr_n & ~cpu_wr_n);
+
 wire cpu_stop;
 
 wire [15:0] cpu_addr_raw;
@@ -518,28 +522,6 @@ always @(posedge clk_sys) begin
 		if (sel_FF73) FF73 <= cpu_do;
 		if (sel_FF74) FF74 <= cpu_do;
 		if (sel_FF75) FF75 <= cpu_do[6:4];
-	end
-end
-
-// The CPU takes /RD or /WR low with the clock enable that ends T1, for every kind of cycle.
-reg sync_rd_n, sync_wr_n;
-always @(posedge clk_sys) begin
-	sync_rd_n <= cpu_rd_n;
-	sync_wr_n <= cpu_wr_n;
-end
-assign bus_sync = (sync_rd_n & ~cpu_rd_n) | (sync_wr_n & ~cpu_wr_n);
-
-// FF7F: write only, not part of a savestate. A test program uses it to reach a cartridge in
-// the slot while it runs from a ROM file itself (core_top, "probe").
-always @(posedge clk_sys) begin
-	if (reset) begin
-		probe_ctl <= 8'd0;
-		probe_opt <= 8'd0;
-		probe_phi <= 8'd0;
-	end else if (ce_cpu && !cpu_wr_n_edge) begin
-		if (cpu_addr == 16'hff7f) probe_ctl <= cpu_do;
-		if (cpu_addr == 16'hff7e) probe_opt <= cpu_do;
-		if (cpu_addr == 16'hff7d) probe_phi <= cpu_do;
 	end
 end
 

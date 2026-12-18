@@ -1,5 +1,8 @@
 ; GBC Plus cartridge probe
 ;
+; The core no longer has the registers this program needs (FF7D-FF7F) nor its data slots; the
+; last commit with them is 97b83af. Kept for the next cartridge that has to be measured.
+;
 ; Runs from a ROM file and looks at the cartridge in the slot through the core's probe port
 ; (FF7F, see src/core/core_top.sv). It reads the cartridge and tries four pin timings on it.
 ; The only bytes it changes on the cartridge are sixteen bytes of save RAM (BF80-BF8F of bank 0),

@@ -7,10 +7,7 @@
         "id": 1,
         "required": true,
         "parameters": "0x109",
-        "extensions": [
-          "gbc",
-          "gb"
-        ],
+        "extensions": ["gbc", "gb"],
         "address": "0x10000000"
       },
       {
@@ -19,10 +16,7 @@
         "required": false,
         "parameters": "0x84",
         "nonvolatile": true,
-        "extensions": [
-          "sav",
-          "srm"
-        ],
+        "extensions": ["sav", "srm"],
         "address": "0x20000000",
         "size_maximum": "0x20050"
       },
@@ -33,9 +27,7 @@
         "required": true,
         "parameters": 136,
         "nonvolatile": false,
-        "extensions": [
-          "bin"
-        ],
+        "extensions": ["bin"],
         "size_exact": 2304,
         "size_maximum": 2304,
         "address": "0x10000000"
@@ -46,35 +38,9 @@
         "required": false,
         "parameters": "0x2",
         "deferload": true,
-        "extensions": [
-          "sav"
-        ],
+        "extensions": ["sav"],
         "size_maximum": "0x20000",
         "address": "0x30000000"
-      },
-      {
-        "name": "Probe",
-        "id": 7,
-        "required": false,
-        "parameters": "0x8",
-        "filename": "probe.gbc",
-        "extensions": [
-          "gbc"
-        ],
-        "address": "0x10000000"
-      },
-      {
-        "name": "Probe Result",
-        "id": 21,
-        "required": false,
-        "parameters": "0x0",
-        "nonvolatile": true,
-        "filename": "probe.sav",
-        "extensions": [
-          "sav"
-        ],
-        "size_maximum": "0x20000",
-        "address": "0x20000000"
       }
     ]
   }
