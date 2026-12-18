@@ -1,0 +1,101 @@
+# Builds both cores (Game Boy and Game Boy Color, one source, macro `isgbc`)
+# with Quartus Prime Lite from a public image and uploads an SD card zip each.
+# The log ends with the fitter and timing summaries, so a build can be read
+# without downloading its artifacts.
+name: Build
+
+on:
+  push:
+    branches: [main, master, 'claude/**', 'build/**']
+    paths: ['src/**', 'pkg/**', 'scripts/**', 'tests/**', '.github/workflows/build.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  QUARTUS_IMAGE: chriz2600/quartus-lite:23.1.1-1
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Icarus Verilog
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq iverilog
+      - name: Rewind controller
+        run: tests/rewind/run.sh
+      - name: Cartridge bus master
+        run: tests/cart/run.sh
+
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { core: gbc, isgbc: 1 }
+          - { core: gb,  isgbc: 0 }
+    steps:
+      - uses: actions/checkout@v4
+      - name: Free disk space for the Quartus image
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          df -h /
+      - name: Pull Quartus
+        run: docker pull -q "$QUARTUS_IMAGE"
+      - name: Select the core
+        run: |
+          sed -i 's/^`define isgbc .*/`define isgbc ${{ matrix.isgbc }}/' src/core/core_top.sv
+          grep -n '^`define isgbc' src/core/core_top.sv
+      - name: Compile (${{ matrix.core }})
+        run: |
+          cat > ci_build.sh <<'SH'
+          set -e
+          q=$(find / -xdev -type f -name quartus_sh -path '*/quartus/bin/*' 2>/dev/null | head -1)
+          [ -n "$q" ] || { echo "no quartus_sh in the image"; exit 2; }
+          export PATH="$(dirname "$q"):$PATH"
+          quartus_sh --version
+          cd src
+          quartus_sh --flow compile ap_core > ../compile.log 2>&1
+          SH
+          set +e
+          docker run --rm --user 0 --entrypoint bash -v "$PWD":/work -w /work "$QUARTUS_IMAGE" ci_build.sh
+          echo "rc=$?" | tee build.rc
+          sudo chown -R "$(id -u)" . 2> /dev/null || true
+      - name: Result
+        if: always()
+        run: |
+          o=src/output_files
+          section() { echo; echo "===== $1 ====="; }
+          section errors;            grep -a '^Error' compile.log | head -40 || true
+          section "critical warnings"; grep -a '^Critical Warning' compile.log | cut -c1-300 | sort | uniq -c | sort -rn | head -30 || true
+          section "fitter summary";  cat $o/ap_core.fit.summary 2> /dev/null | head -40 || true
+          section "sta summary";     cat $o/ap_core.sta.summary 2> /dev/null | head -150 || true
+          section "tail of the log"; tail -25 compile.log 2> /dev/null || true
+          grep -q 'rc=0' build.rc
+      - name: Timing
+        run: |
+          # every slack line of the STA summary has to be non-negative
+          if grep -E '^Slack *: *-' src/output_files/ap_core.sta.summary; then echo "timing not met"; exit 1; fi
+      - name: Package
+        run: python3 scripts/package.py src/output_files/ap_core.rbf pkg/${{ matrix.core }} ${{ matrix.core }}-package.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: package-${{ matrix.core }}
+          path: ${{ matrix.core }}-package.zip
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: reports-${{ matrix.core }}
+          path: |
+            compile.log
+            src/output_files/*.rpt
+            src/output_files/*.summary
+          if-no-files-found: ignore

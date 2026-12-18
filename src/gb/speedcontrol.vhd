@@ -8,12 +8,14 @@ entity speedcontrol is
       clk_sys     : in     std_logic;
       pause       : in     std_logic;
       speedup     : in     std_logic;
+      speedsel    : in     std_logic_vector(1 downto 0) := "10"; -- fast forward pace: 00 = 2x, 01 = 3x, 1x = unpaced
       cart_act    : in     std_logic;
       DMA_on      : in     std_logic;
       ce          : out    std_logic := '0';
       ce_2x       : buffer std_logic := '0';
       refresh     : out    std_logic := '0';
-      ff_on       : out    std_logic := '0'
+      ff_on       : out    std_logic := '0';
+      slow_act    : in     std_logic := '0'  -- this access goes to a physical cartridge: give it time
    );
 end entity;
 
@@ -27,7 +29,14 @@ architecture arch of speedcontrol is
    signal fastforward_cnt  : integer range 0 to 15 := 0;    
    
    signal refreshcnt       : integer range 0 to 127 := 0;
-   signal sdram_busy       : integer range 0 to 1 := 0;
+   signal sdram_busy       : integer range 0 to 31 := 0;
+
+   -- Pacing: three credits per clk_sys; a ce_2x step costs six at 2x and four at 3x
+   -- (normal speed would be twelve). Clocks lost to RAM access and refresh keep their
+   -- credit, so the average stays at the chosen speed.
+   signal ff_limit         : std_logic := '0';
+   signal ff_cost          : integer range 4 to 6 := 6;
+   signal ff_credit        : integer range 0 to 63 := 0;
    
    type tstate is
    (
@@ -51,6 +60,14 @@ begin
          refresh     <= '0';
          
          cart_act_1  <= cart_act;
+
+         if (state = FASTFORWARD or state = RAMACCESS) then
+            if (ff_credit <= 45) then
+               ff_credit <= ff_credit + 3;
+            end if;
+         else
+            ff_credit <= 0;
+         end if;
          
          if (refreshcnt > 0) then
             refreshcnt <= refreshcnt - 1;
@@ -65,6 +82,12 @@ begin
                elsif (speedup = '1' and pause = '0' and DMA_on = '0' and clkdiv = "000") then
                   state           <= FASTFORWARDSTART;
                   fastforward_cnt <= 0;
+                  ff_limit        <= not speedsel(1);
+                  if (speedsel(0) = '1') then
+                     ff_cost <= 4;
+                  else
+                     ff_cost <= 6;
+                  end if;
                else
                   clkdiv <= clkdiv + 1;
                   if (clkdiv = "000") then
@@ -105,18 +128,25 @@ begin
                   end if;
                elsif (cart_act = '1' and cart_act_1 = '0') then
                   state      <= RAMACCESS;
-                  sdram_busy <= 1;
+                  if (slow_act = '1') then
+                     sdram_busy <= 24; -- about 750 ns, a bus cycle at normal speed has less than 1 us
+                  else
+                     sdram_busy <= 1;
+                  end if;
                elsif (cart_act = '0' and refreshcnt = 0) then
                   refreshcnt <= 127;
                   refresh    <= '1';
                   state      <= RAMACCESS;
                   sdram_busy <= 1;
-               else
+               elsif (ff_limit = '0' or ff_credit >= ff_cost) then
                   clkdiv(0) <= not clkdiv(0);
                   if (clkdiv(0) = '0') then
                      ce      <= '1';
                   end if;
                   ce_2x   <= '1';
+                  if (ff_credit >= ff_cost) then
+                     ff_credit <= ff_credit + 3 - ff_cost; -- this clock's credit minus the step
+                  end if;
                end if;
             
             when FASTFORWARDEND =>

@@ -35,7 +35,10 @@ module save_state_controller (
     input wire [7:0] ss_be,
     output reg ss_ack,
 
-    input wire ss_busy
+    input wire ss_busy,
+
+    // a save or load for the Pocket is under way (or its data has started to arrive)
+    output wire active
 );
   wire savestate_load_s;
   wire savestate_start_s;
@@ -231,6 +234,8 @@ module save_state_controller (
   reg prev_savestate_load = 0;
   reg prev_ss_busy = 0;
   reg prev_bridge_save_rd = 0;
+
+  assign active = (state != NONE) | save_state_loading | ~fifo_load_empty;
 
   always @(posedge clk_sys) begin
     prev_ss_busy <= ss_busy;

@@ -2,13 +2,13 @@
   "core": {
     "magic": "APF_VER_1",
     "metadata": {
-      "platform_ids": ["gbc"],
-      "shortname": "GBC",
-      "description": "Game Boy Color",
-      "author": "budude2",
-      "url": "https://github.com/budude2/openfpga-GBC",
-      "version": "1.4.0",
-      "date_release": "2026-04-12"
+      "platform_ids": ["gb"],
+      "shortname": "GBPlus",
+      "description": "Game Boy",
+      "author": "florianalber",
+      "url": "https://github.com/florianalber/gbc-plus",
+      "version": "0.1.0",
+      "date_release": "2026-12-17"
     },
     "framework": {
       "target_product": "Analogue Pocket",
@@ -27,7 +27,7 @@
       {
         "name": "default",
         "id": 0,
-        "filename": "gbc.rbf_r"
+        "filename": "gb.rbf_r"
       }
     ]
   }

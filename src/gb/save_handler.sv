@@ -24,6 +24,7 @@ module save_handler (
   input logic  [15:0]  bk_q,
 
   input logic          cart_has_save,
+  input logic          raw_mode,   // physical cartridge: no save file, reads return the RAM as it is
   input logic  [7:0]   ram_mask_file,
   input logic          cart_download,
   input logic  [31:0]  RTC_timestampOut,
@@ -100,7 +101,9 @@ module save_handler (
       // Write sram size
       datatable_wren <= 1;
 
-      if(RTC_inuse) begin
+      if(raw_mode) begin
+        datatable_data <= 0;
+      end else if(RTC_inuse) begin
         datatable_data <= save_size_bytes + 16;
       end else begin
         datatable_data <= save_size_bytes;
@@ -135,7 +138,7 @@ module save_handler (
   end
 
   always_comb begin
-    if (unloader_addr >= save_size_bytes) begin
+    if (unloader_addr >= save_size_bytes && !raw_mode) begin
       case(unloader_addr[8:1])
         8'h00   : unloader_din = RTC_timestampOut[15:0];
         8'h01   : unloader_din = RTC_timestampOut[31:16];
