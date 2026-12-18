@@ -897,8 +897,11 @@ wire       bus_sync;
 // PHI. The original core lets it run free: one period per machine cycle, but with no fixed
 // place in the cycle, and every pause of the CPU moves it. FF7D bit 7 (cart_phi_lock) ties it
 // to the CPU instead: it falls bits 4:0 clocks after T2 begins and stays low for half a cycle.
-localparam       cart_phi_lock_play  = 1'b0;
-localparam [4:0] cart_phi_phase_play = 5'd0;
+// Measured on a reproduction cartridge (tests/probe, sweep of the phase): its RAM and its
+// registers work with PHI falling 18 to 6 (around the end of the cycle) clocks after T2 begins,
+// in double speed 10 to 2, and fail in between. "Play Cartridge" uses the middle of that.
+localparam       cart_phi_lock_play  = 1'b1;
+wire       [4:0] cart_phi_phase_play = speed ? 5'd14 : 5'd28;
 // FF7E bit 0 (cart_regpins): every cartridge pin comes straight from a flip-flop, one clock later
 // than otherwise. Without it /WR, /RD, /CS, the address and the data enable are outputs of logic
 // whose inputs change together, so they can carry pulses of a nanosecond or so.

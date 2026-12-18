@@ -11,14 +11,15 @@
 ;   4000-BFFF  cartridge RAM banks 0-3
 ;   C000-C7FF  info page
 ;
-; Info page: 000 "GBCPROBE03", 010 phase reached, 011 value of the unused RAM bytes, 012 1 = they
+; Info page: 000 "GBCPROBE04", 010 phase reached, 011 value of the unused RAM bytes, 012 1 = they
 ; are unused, 013 1 = banks 0 and 1 read the same at the start (reference doubtful), 020 header 0100-014F, 078 ROM 0000-0003, 080 RAM A000-A00F of banks 0-3, 0C0 RAM
 ; BF80-BF8F of banks 0-3 (all read before anything else), 100 results of the PHI sweep: four
 ; rows (timing 0 normal speed, timing 3 normal, timing 0 double, timing 3 double) of seventeen
 ; runs (PHI running free as in the original core, then PHI tied to the CPU cycle and falling
 ; 0, 2, .. 30 clocks after T2 begins, in double speed 0, 1, .. 15), four bytes a run:
 ; 0 bank mismatches, 1 write errors, 2 write test ran, 3 mismatches of bank 1 when only the
-; reads used this run's PHI (RAM enable and bank written with timing 3 and the free PHI).
+; reads used this run's PHI (RAM enable and bank written with timing 3 and PHI falling 28, in
+; double speed 14, clocks after T2 begins). The copies of the RAM are read with that PHI too.
 
 DEF rP1    EQU $FF00
 DEF rIE    EQU $FFFF
@@ -50,6 +51,7 @@ DEF wLiveEn  EQU $D90A
 DEF wLiveRB  EQU $D90B
 DEF wCol     EQU $D90C
 DEF wPhi     EQU $D90D
+DEF wSafe    EQU $D90E
 DEF wWr      EQU $D920
 DEF wLeak    EQU $D910
 DEF wBad     EQU $D918
@@ -182,7 +184,7 @@ RamRom:
 LOAD "ram code", WRAM0[$C000]
 RamStart:
 RamEntry:
-    SAY 0, 0, "GBC PLUS PROBE 3"
+    SAY 0, 0, "GBC PLUS PROBE 4"
     ld hl, Magic
     ld de, INFO
     ld b, 10
@@ -191,7 +193,9 @@ RamEntry:
     ld [wVar], a
     xor a
     ldh [rOPT], a
+    ld a, $80 | 28          ; the middle of the PHI phases that worked on the device
     ldh [rPHI], a
+    ld [wSafe], a
     call LiveOn
 
     ; ---- header, and the reference bytes before anything else touches the cartridge
@@ -318,7 +322,11 @@ RamEntry:
 .row
     ld a, [wCfg]
     cp 2
-    call z, ToggleSpeed
+    jr nz, .same_speed
+    call ToggleSpeed
+    ld a, $80 | 14
+    ld [wSafe], a
+.same_speed
     ld a, [wCfg]
     add 3
     swap a
@@ -389,7 +397,7 @@ RamEntry:
     jr .page
 
 Magic:
-    db "GBCPROBE03"
+    db "GBCPROBE04"
 Timings:
     db $0, $3, $7, $F
 
@@ -446,9 +454,9 @@ ENDR
     ld hl, wWr
     call TestWrite
 .nowrite
-    ; RAM enable and bank written the way that worked on the device, only the reads with
+    ; RAM enable and bank written with the PHI that worked on the device, only the reads with
     ; this run's PHI
-    xor a
+    ld a, [wSafe]
     ldh [rPHI], a
     ld a, [wVar]
     push af
@@ -476,7 +484,7 @@ ENDR
     dec b
     jr nz, .ro
     ; RAM off again, written the safe way too
-    xor a
+    ld a, [wSafe]
     ldh [rPHI], a
     ld a, [wVar]
     push af
