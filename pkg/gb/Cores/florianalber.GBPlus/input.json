@@ -27,13 +27,13 @@
           },
           {
             "id": 4,
-            "name": "Fastforward",
-            "key": "pad_trig_r"
+            "name": "Fast Forward",
+            "key": "pad_btn_y"
           },
           {
             "id": 5,
             "name": "Rewind",
-            "key": "pad_trig_l"
+            "key": "pad_btn_x"
           }
         ]
       }

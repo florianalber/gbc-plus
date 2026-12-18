@@ -448,12 +448,15 @@ always_comb begin
     32'hF8xxxxxx: begin bridge_rd_data = cmd_bridge_rd_data;          end
     32'hF1000000: begin bridge_rd_data = int_bridge_read_data;        end
     32'hF2000000: begin bridge_rd_data = int_bridge_read_data;        end
+    32'hF3000000: begin bridge_rd_data = int_bridge_read_data;        end
     default:      begin bridge_rd_data = 0;                           end
   endcase
 end
 
 reg [31:0] boot_settings = 32'h0;
 reg [31:0] run_settings  = 32'h0;
+// Fast Forward Speed in a register of its own, so the menu's values are 0, 1, 2 in menu order
+reg  [1:0] ff_speed_set  = 2'd1; // 0 = 0.5x (slow motion), 1 = 2x, 2 = 3x
 logic [31:0] int_bridge_read_data;
 
 always_ff @(posedge clk_74a) begin
@@ -464,6 +467,7 @@ always_ff @(posedge clk_74a) begin
       32'hF0000000: begin /*         RESET ONLY          */ reset_timer <= 1; end //! Reset Core Command
       32'hF1000000: begin boot_settings  <= bridge_wr_data; reset_timer <= 1; end //! System Settings
       32'hF2000000: begin run_settings   <= bridge_wr_data;                   end //! Runtime settings
+      32'hF3000000: begin ff_speed_set   <= bridge_wr_data[1:0];              end //! Fast Forward Speed
     endcase
   end
 
@@ -471,6 +475,7 @@ always_ff @(posedge clk_74a) begin
     case (bridge_addr)
       32'hF1000000: begin int_bridge_read_data  <= boot_settings;  end //! System Settings
       32'hF2000000: begin int_bridge_read_data  <= run_settings;   end //! Runtime settings
+      32'hF3000000: begin int_bridge_read_data  <= {30'd0, ff_speed_set}; end
     endcase
   end
 end
@@ -489,6 +494,8 @@ synch_3 #(.WIDTH(32)) s06 (cont3_key,       cont3_key_s,        clk_sys);
 synch_3 #(.WIDTH(32)) s07 (cont4_key,       cont4_key_s,        clk_sys);
 synch_3 #(.WIDTH(32)) s08 (boot_settings,   boot_settings_s,    clk_sys);
 synch_3 #(.WIDTH(32)) s09 (run_settings,    run_settings_s,     clk_sys);
+logic [1:0] ff_speed_set_s;
+synch_3 #(.WIDTH(2))  s09b (ff_speed_set,   ff_speed_set_s,     clk_sys);
 synch_3               s10 (osnotify_adapter_play, cart_physical_mode, clk_sys);
 logic inmenu_s;
 synch_3               s11 (osnotify_inmenu,       inmenu_s,           clk_sys);
@@ -522,7 +529,7 @@ synch_3               s12 (ioctl_download,        ioctl_download_s,   clk_sys);
 
 logic sgb_en, rumble_en, originalcolors, ff_snd_en, ff_en, sgb_border_en, gba_en, audio_no_pops;
 logic [1:0] ff_speed;
-logic ff_latch_en, cart_protect, rewind_en, cart_backup_en, cart_direct_en;
+logic ff_toggle, cart_protect, rewind_en, cart_backup_en, cart_direct_en;
 logic cart_direct = 0;   // this Play Cartridge session runs on the live bus, latched at its start
 logic [1:0] tint;
 
@@ -532,18 +539,21 @@ always_comb begin
   gba_en         = boot_settings_s[1];
 
   // These settings don't
-  rumble_en      = run_settings_s[0];
-  originalcolors = run_settings_s[1];
-  ff_snd_en      = run_settings_s[2];
-  ff_en          = run_settings_s[3];
+  // Fixed since the menu was trimmed to match GBA Plus: rumble on, Fast Forward available
+  // and silent, Rewind on, the cartridge's save copied to the SD card, audio as upstream.
+  rumble_en      = 1'b1;
+  originalcolors = ~run_settings_s[1];  // menu: Color Correction (Off = the game's own colours)
+  ff_snd_en      = 1'b0;
+  ff_en          = 1'b1;
   sgb_border_en  = run_settings_s[4];
   tint           = run_settings_s[6:5];
-  audio_no_pops  = run_settings_s[7];
-  ff_speed       = run_settings_s[9:8]; // 0 = 2x, 1 = 3x, 2/3 = unpaced
-  ff_latch_en    = run_settings_s[10];  // a short tap keeps fast forward on
+  audio_no_pops  = 1'b0;
+  // speedcontrol: 00 = 2x, 01 = 3x, 1x = 0.5x (slow motion)
+  ff_speed       = (ff_speed_set_s == 2'd0) ? 2'b10 : (ff_speed_set_s == 2'd2) ? 2'b01 : 2'b00;
+  ff_toggle      = run_settings_s[10];  // 0 = Hold, 1 = Toggle
   cart_direct_en = run_settings_s[14];  // physical cartridge: live bus, no ROM copy
-  rewind_en      = run_settings_s[12];  // rewind on the left trigger
-  cart_backup_en = run_settings_s[13];  // physical cartridge: copy its save to the SD card at start
+  rewind_en      = 1'b1;
+  cart_backup_en = 1'b1;
   cart_protect   = run_settings_s[11];  // physical cartridge: no writes to its save RAM
 end
 
@@ -691,7 +701,7 @@ save_handler save_handler
   ///////////////////////////// Rewind /////////////////////////////////
   // Snapshots of the savestate stream go to the two PSRAM chips, see rewind_ctrl.sv.
 
-  wire rewind_button = cont1_key_s[8]; // left trigger
+  wire rewind_button = cont1_key_s[6]; // X, as in GBA Plus
 
   rewind_ctrl rewind_ctrl
   (
@@ -1627,7 +1637,6 @@ end
 
 wire ce_cpu, ce_cpu2x;
 wire cart_act     = cart_wr | cart_rd;
-wire fastforward  = ff_en && cont1_key_s[9] && !ioctl_download;
 wire sleep_savestate;
 reg paused;
 
@@ -1650,38 +1659,23 @@ speedcontrol speedcontrol
   .ff_on       ( ff_on                )
 );
 
-///////////////////////////// Fast Forward Latch /////////////////////////////////
+///////////////////////////// Fast Forward Mode /////////////////////////////////
+
+// Hold: on while the button is down. Toggle: every press switches it. The same button and
+// modes serve the 0.5x slow motion speed, as in GBA Plus.
+wire ff_button = cont1_key_s[7]; // Y, as in GBA Plus
 
 reg fast_forward;
-reg ff_latch;
+reg ff_toggle_state = 0;
 
 always_ff @(posedge clk_sys) begin : ffwd
   reg last_ffw;
-  reg ff_was_held;
-  longint ff_count;
 
-  last_ffw <= fastforward;
+  last_ffw <= ff_button;
+  if (ff_button & ~last_ffw) ff_toggle_state <= ~ff_toggle_state;
+  if (~ff_toggle | ioctl_download) ff_toggle_state <= 0;
 
-  if (fastforward)
-    ff_count <= ff_count + 1;
-
-  if (~last_ffw & fastforward) begin
-    ff_latch <= 0;
-    ff_count <= 0;
-  end
-
-  if ((last_ffw & ~fastforward)) begin // 32mhz clock, 0.2 seconds
-    ff_was_held <= 0;
-
-    if (ff_latch_en && ff_count < 4800000 && ~ff_was_held) begin
-      ff_was_held <= 1;
-      ff_latch    <= 1;
-    end
-  end
-
-  if (~ff_latch_en) ff_latch <= 0;
-
-  fast_forward <= (fastforward | ff_latch);
+  fast_forward <= ff_en & ~ioctl_download & (ff_toggle ? ff_toggle_state : ff_button);
 end
 
 endmodule
