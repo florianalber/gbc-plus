@@ -500,12 +500,89 @@ ENDR
     ld [wVar], a
     ld a, 6
     call SaveInfo
-    SAY 16, 0, "DONE. NOW QUIT THE"
-    SAY 17, 0, "CORE FROM THE MENU."
+    SAY 16, 0, "DONE. PHOTO, THEN A"
+    SAY 17, 0, "FOR VALUES (4 PAGES)"
     xor a
     ldh [rPROBE], a
-.end
-    jr .end
+    ld [wCfg], a
+    call WaitA
+.page
+    call ShowPage
+    call WaitA
+    ld a, [wCfg]
+    inc a
+    and 3
+    ld [wCfg], a
+    jr .page
+
+; waits until A is let go and pressed again
+WaitA:
+    ld a, $10
+    ldh [rP1], a
+    call Delay
+.rel
+    ldh a, [rP1]
+    bit 0, a
+    jr z, .rel
+    ld b, 40
+.deb
+    call Delay
+    dec b
+    jr nz, .deb
+.prs
+    ldh a, [rP1]
+    bit 0, a
+    jr nz, .prs
+    ret
+
+; 128 bytes of the info page, page [wCfg]
+ShowPage:
+    SAY 0, 0, "VALUES "
+    ld a, [wCfg]
+    inc a
+    call PutHexDigit
+    SAYC "/4 A: NEXT  "
+    ld a, [wCfg]
+    ld h, a
+    ld l, 0
+    srl h
+    rr l
+    ld a, h
+    add HIGH(INFO)
+    ld h, a
+    ld b, 16
+    ld c, 1
+.row
+    push hl
+    ld l, c
+    ld h, 0
+REPT 5
+    add hl, hl
+ENDR
+    ld a, h
+    add $98
+    ld [wCur + 1], a
+    ld a, l
+    ld [wCur], a
+    pop hl
+    ld a, h
+    sub HIGH(INFO)
+    call PutHexDigit
+    ld a, l
+    call PutHex
+    ld a, ":"
+    call PutC
+    ld d, 8
+.byte
+    ld a, [hl+]
+    call PutHex
+    dec d
+    jr nz, .byte
+    inc c
+    dec b
+    jr nz, .row
+    SAY 17, 0, "QUIT FROM THE MENU. "
+    ret
 
 Magic:
     db "GBCPROBE01"
