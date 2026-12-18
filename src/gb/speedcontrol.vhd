@@ -8,7 +8,7 @@ entity speedcontrol is
       clk_sys     : in     std_logic;
       pause       : in     std_logic;
       speedup     : in     std_logic;
-      speedsel    : in     std_logic_vector(1 downto 0) := "10"; -- fast forward pace: 00 = 2x, 01 = 3x, 1x = unpaced
+      speedsel    : in     std_logic_vector(1 downto 0) := "10"; -- pace while speedup is high: 00 = 2x, 01 = 3x, 1x = 0.5x (slow motion)
       cart_act    : in     std_logic;
       DMA_on      : in     std_logic;
       ce          : out    std_logic := '0';
@@ -37,6 +37,10 @@ architecture arch of speedcontrol is
    signal ff_limit         : std_logic := '0';
    signal ff_cost          : integer range 4 to 6 := 6;
    signal ff_credit        : integer range 0 to 63 := 0;
+
+   -- Slow motion stays in NORMAL, so RAM, refresh and a physical cartridge see ordinary
+   -- cycles; the clock divider just stands still every other clock.
+   signal slow_skip        : std_logic := '0';
    
    type tstate is
    (
@@ -79,16 +83,19 @@ begin
                if (pause = '1' and clkdiv = "111" and cart_act = '0') then
                   state       <= PAUSED;
                   unpause_cnt <= 0;
-               elsif (speedup = '1' and pause = '0' and DMA_on = '0' and clkdiv = "000") then
+               elsif (speedup = '1' and speedsel(1) = '1' and slow_skip = '0') then
+                  slow_skip <= '1';
+               elsif (speedup = '1' and speedsel(1) = '0' and pause = '0' and DMA_on = '0' and clkdiv = "000") then
                   state           <= FASTFORWARDSTART;
                   fastforward_cnt <= 0;
-                  ff_limit        <= not speedsel(1);
+                  ff_limit        <= '1';
                   if (speedsel(0) = '1') then
                      ff_cost <= 4;
                   else
                      ff_cost <= 6;
                   end if;
                else
+                  slow_skip <= '0';
                   clkdiv <= clkdiv + 1;
                   if (clkdiv = "000") then
                      ce <= '1';
@@ -129,7 +136,7 @@ begin
                   else
                      sdram_busy <= 1;
                   end if;
-               elsif (pause = '1' or speedup = '0' or DMA_on = '1') then
+               elsif (pause = '1' or speedup = '0' or speedsel(1) = '1' or DMA_on = '1') then
                   state           <= FASTFORWARDEND;
                   fastforward_cnt <= 0;
                   if (clkdiv(0) = '1') then

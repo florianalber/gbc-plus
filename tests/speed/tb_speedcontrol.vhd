@@ -20,7 +20,7 @@ begin
    report " after: ce=" & integer'image(n) & " ce2x=" & integer'image(n2);
   end;
  begin
-  run("10",false,"max idle"); run("00",false,"2x idle"); run("01",false,"3x idle"); run("10",true,"max cart"); run("00",true,"2x cart"); run("01",true,"3x cart");
+  run("10",false,"0.5x idle"); run("00",false,"2x idle"); run("01",false,"3x idle"); run("10",true,"0.5x cart"); run("00",true,"2x cart"); run("01",true,"3x cart");
   std.env.finish;
  end process;
 end;

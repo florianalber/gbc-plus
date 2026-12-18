@@ -12,6 +12,20 @@ Place the GBC bios in `/Assets/gbc/common` named "gbc_bios.bin", the GB bios in 
 ## Usage
 ROMs should be placed in `/Assets/gbc/common`, and `/Assets/gb/common`
 
+## Controls and settings
+The menu follows GBA Plus: same names, same order.
+
+* **Fast Forward Mode**: Hold (default) or Toggle.
+* **Fast Forward Speed**: 0.5x (Slow Motion), 2x (default) or 3x. Fast forward and slow motion are silent.
+* **Color Correction** (GBC): Off (default) shows the game's own colours.
+* **Enable GBA** (GBC), **Enable SGB**, **Enable Border**, **Custom Palette** (GB).
+* **Cartridge Mode**: Copy ROM (default) or Direct (repro).
+* **Protect Cartridge Save**: no writes reach the cartridge's save RAM.
+
+Always on, without a setting: Rewind, rumble, and the copy of a cartridge's save to the SD card.
+
+Buttons: right trigger = Fast Forward, left trigger = Rewind.
+
 ## Features
 
 ### Supported
