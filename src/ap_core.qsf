@@ -754,6 +754,7 @@ set_global_assignment -name SYSTEMVERILOG_FILE gb/psram.sv
 set_global_assignment -name SYSTEMVERILOG_FILE gb/rewind_ctrl.sv
 set_global_assignment -name SYSTEMVERILOG_FILE gb/cart_bus.sv
 set_global_assignment -name SYSTEMVERILOG_FILE gb/cart_backup.sv
+set_global_assignment -name SYSTEMVERILOG_FILE gb/mem_mirror.sv
 set_global_assignment -name SYSTEMVERILOG_FILE gb/screen_overlay.sv
 set_global_assignment -name SYSTEMVERILOG_FILE gb/screen_overlay_rom.sv
 set_global_assignment -name SYSTEMVERILOG_FILE gb/data_loader.sv

@@ -11,6 +11,14 @@
         "value": 1
       },
       {
+        "name": "Load Last Memory",
+        "id": 1013,
+        "type": "action",
+        "enabled": true,
+        "address": "0xF4000000",
+        "value": 1
+      },
+      {
         "name": "Fast Forward Mode",
         "id": 20,
         "type": "list",
