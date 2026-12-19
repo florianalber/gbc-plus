@@ -15,7 +15,8 @@ entity speedcontrol is
       ce_2x       : buffer std_logic := '0';
       refresh     : out    std_logic := '0';
       ff_on       : out    std_logic := '0';
-      slow_act    : in     std_logic := '0'  -- this access goes to a physical cartridge: give it time
+      slow_act    : in     std_logic := '0'; -- this access goes to a physical cartridge: give it time
+      nolimit     : in     std_logic := '0'  -- fast forward runs as fast as it can (boot ROM), speedsel ignored
    );
 end entity;
 
@@ -73,6 +74,14 @@ begin
             ff_credit <= 0;
          end if;
          
+         -- follows the inputs, so a change (boot ROM ends while the button is held) applies at once
+         ff_limit <= not nolimit;
+         if (speedsel(0) = '1') then
+            ff_cost <= 4;
+         else
+            ff_cost <= 6;
+         end if;
+
          if (refreshcnt > 0) then
             refreshcnt <= refreshcnt - 1;
          end if;
@@ -88,12 +97,6 @@ begin
                elsif (speedup = '1' and speedsel(1) = '0' and pause = '0' and DMA_on = '0' and clkdiv = "000") then
                   state           <= FASTFORWARDSTART;
                   fastforward_cnt <= 0;
-                  ff_limit        <= '1';
-                  if (speedsel(0) = '1') then
-                     ff_cost <= 4;
-                  else
-                     ff_cost <= 6;
-                  end if;
                else
                   slow_skip <= '0';
                   clkdiv <= clkdiv + 1;
