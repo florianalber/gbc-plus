@@ -34,6 +34,16 @@
             "id": 5,
             "name": "Rewind",
             "key": "pad_btn_x"
+          },
+          {
+            "id": 6,
+            "name": "Load Last Memory (with R)",
+            "key": "pad_trig_l"
+          },
+          {
+            "id": 7,
+            "name": "Load Last Memory (with L)",
+            "key": "pad_trig_r"
           }
         ]
       }

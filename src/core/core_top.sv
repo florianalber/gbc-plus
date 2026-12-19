@@ -465,11 +465,17 @@ reg [31:0] run_settings  = 32'h0;
 reg  [1:0] ff_speed_set  = 2'd1; // 0 = 0.5x (slow motion), 1 = 2x, 2 = 3x
 reg        mirror_load_req = 0; // menu "Load Last Memory", until mem_mirror is done with it
 wire       mirror_finished, mirror_on_74;
+wire       lr_both = cont1_key[8] & cont1_key[9];
+reg        lr_prev = 0;
 logic [31:0] int_bridge_read_data;
 
 always_ff @(posedge clk_74a) begin
   reset_timer <= 0; //! Always default this to zero
   if (mirror_finished || !mirror_on_74) mirror_load_req <= 0;
+  // L+R pressed together (outside the menu) does the same as the menu entry. The Pocket's own
+  // quick load cannot help here: after a restart it has no Memory of a cartridge to send.
+  lr_prev <= lr_both;
+  if (lr_both && !lr_prev && !osnotify_inmenu) mirror_load_req <= 1;
 
   if(bridge_wr) begin
     case (bridge_addr)
@@ -1134,7 +1140,6 @@ cart_backup #(.PREFIX(BACKUP_PREFIX), .TIMEOUT_BITS(29)) cart_backup
 // menu entry "Load Last Memory" brings it back. See mem_mirror.sv and rewind_ctrl.sv.
 localparam MIRROR_PATH0 = `isgbc ? "/Saves/gbc/common/" : "/Saves/gb/common/";
 
-logic [14:0] mirror_diag;
 logic mirror_ready_74, mirror_load_sent, mirror_sent_t = 0, mirror_sent_s1 = 0;
 logic [18:0] mirror_bytes_74, mirror_size_74;
 synch_3 s20 (mirror_ready,    mirror_ready_74,  clk_74a);
@@ -1163,7 +1168,7 @@ mem_mirror #(.PATH0(MIRROR_PATH0), .PATH1(BACKUP_PREFIX)) mem_mirror
   .finished       ( mirror_finished            ),
   .failed         (                            ),
   .load_sent      ( mirror_load_sent           ),
-  .diag           ( mirror_diag                ),
+  .diag           (                            ),
 
   .bridge_addr    ( bridge_addr                ),
   .bridge_rd      ( bridge_rd                  ),
@@ -1709,41 +1714,6 @@ screen_overlay #(
   .ovl_dim    ( ovl_dim       )
 );
 
-// TEST BUILD: what mem_mirror did last, as 20 cells of 4x4 pixels in the top left corner
-// (Play Cartridge only). Cell n shows bit n: green for flags, red for result codes,
-// yellow for "no answer"; dark = 0. Cell 15 is always white. Cells 16-18 count since the
-// core started: 16 the Pocket asked for a save, 17 a copy of it was made, 18 the menu was
-// open at that save. Cell 19 is white again (end).
-logic [14:0] mdiag_v;
-logic [2:0]  sdiag = 0, sdiag_v;
-logic        mdiag_on_v;
-always_ff @(posedge clk_sys) begin
-  if (apf_ss_save && mirror_on) begin sdiag[0] <= 1; if (inmenu_s) sdiag[2] <= 1; end
-  if (mirror_ready) sdiag[1] <= 1;
-end
-synch_3 #(.WIDTH(15)) s26 (mirror_diag, mdiag_v, clk_vid);
-synch_3 #(.WIDTH(3))  s28 (sdiag, sdiag_v, clk_vid);
-synch_3 s27 (mirror_on, mdiag_on_v, clk_vid);
-reg [9:0] dg_x = 0, dg_y = 0;
-always_ff @(posedge clk_vid) begin
-  if (video_vs_reg) dg_y <= 0;
-  else if (de_prev && ~de) dg_y <= dg_y + 1'd1;
-  if (de) dg_x <= dg_x + 1'd1; else dg_x <= 0;
-end
-wire [4:0] dg_cell = dg_x[6:2];
-wire       dg_area = mdiag_on_v && dg_y < 10'd4 && dg_x < 10'd80;
-wire [19:0] dg_bits = {1'b1, sdiag_v, 1'b1, mdiag_v};
-wire       dg_bit  = dg_bits[dg_cell];
-wire [23:0] dg_col = (dg_cell == 5'd15 || dg_cell == 5'd19) ? 24'hFFFFFF :
-                     !dg_bit ? 24'h202020 :
-                     (dg_cell == 5'd13) ? 24'hFFD000 :
-                     ((dg_cell >= 5'd2 && dg_cell <= 5'd4) || (dg_cell >= 5'd6 && dg_cell <= 5'd8) ||
-                      (dg_cell >= 5'd10 && dg_cell <= 5'd12)) ? 24'hFF2020 : 24'h20E020;
-// registered: the bar sits one pixel to the right, the video path stays as short as before
-reg        dg_area_r = 0;
-reg [23:0] dg_col_r  = 0;
-always_ff @(posedge clk_vid) begin dg_area_r <= dg_area; dg_col_r <= dg_col; end
-
 always_ff @(posedge clk_vid) begin
   video_hs_reg  <= 0;
   video_de_reg  <= 0;
@@ -1752,7 +1722,7 @@ always_ff @(posedge clk_vid) begin
   if (de) begin
     video_de_reg  <= 1;
 
-    video_rgb_reg <= dg_area_r ? dg_col_r : video_rgb_gb;
+    video_rgb_reg <= video_rgb_gb;
   end else if (de_prev && ~de) begin
     video_rgb_reg <= 24'h0;
   end

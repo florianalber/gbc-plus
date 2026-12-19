@@ -24,10 +24,11 @@ The menu follows GBA Plus: same names, same order.
 * **Load Last Memory** (Play Cartridge, Copy ROM): loads the last Memory made for this cartridge.
 
 The Pocket keeps Memories made with a physical cartridge only until the core is closed. So every
-Memory made from the menu during Play Cartridge also goes into a file of the core's own,
+Memory made during Play Cartridge (from the menu, by the Pocket's quick save, or by Sleep) also goes into a file of the core's own,
 `/Saves/<gbc|gb>/common/m_<title>_<checksum>.sta` (or the core's folder if the Pocket refuses
-`common`), one per cartridge, overwritten by the next one. "Load Last Memory" brings it back after
-a restart. Like every Memory on a cartridge, it does not change the cartridge's own save RAM.
+`common`), one per cartridge, overwritten by the next one. "Load Last Memory" in the menu, or
+L+R pressed together, brings it back after a restart (the Pocket's own quick load has nothing to
+send then). Like every Memory on a cartridge, it does not change the cartridge's own save RAM.
 
 Always on, without a setting: Rewind, rumble, the copy of a cartridge's save to the SD card, and a quick start: the boot ROM runs silently at full speed behind a black screen, so the game appears after about half a second instead of after the logo. It still sets the colours for Game Boy games on the GBC.
 
