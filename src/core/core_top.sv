@@ -748,7 +748,7 @@ save_handler save_handler
     .apf_done   ( apf_ss_done                       ),
     .clear      ( ~reset_n_s                        ),
 
-    .mirror_en      ( mirror_on & inmenu_s          ),
+    .mirror_en      ( mirror_on                     ),
     .mirror_ready   ( mirror_ready                  ),
     .mirror_bytes   ( mirror_bytes                  ),
     .mirror_written ( mirror_written                ),
@@ -1709,12 +1709,20 @@ screen_overlay #(
   .ovl_dim    ( ovl_dim       )
 );
 
-// TEST BUILD: what mem_mirror did last, as 16 cells of 4x4 pixels in the top left corner
+// TEST BUILD: what mem_mirror did last, as 20 cells of 4x4 pixels in the top left corner
 // (Play Cartridge only). Cell n shows bit n: green for flags, red for result codes,
-// yellow for "no answer"; dark = 0. Cell 15 is always white (marks the end).
+// yellow for "no answer"; dark = 0. Cell 15 is always white. Cells 16-18 count since the
+// core started: 16 the Pocket asked for a save, 17 a copy of it was made, 18 the menu was
+// open at that save. Cell 19 is white again (end).
 logic [14:0] mdiag_v;
+logic [2:0]  sdiag = 0, sdiag_v;
 logic        mdiag_on_v;
+always_ff @(posedge clk_sys) begin
+  if (apf_ss_save && mirror_on) begin sdiag[0] <= 1; if (inmenu_s) sdiag[2] <= 1; end
+  if (mirror_ready) sdiag[1] <= 1;
+end
 synch_3 #(.WIDTH(15)) s26 (mirror_diag, mdiag_v, clk_vid);
+synch_3 #(.WIDTH(3))  s28 (sdiag, sdiag_v, clk_vid);
 synch_3 s27 (mirror_on, mdiag_on_v, clk_vid);
 reg [9:0] dg_x = 0, dg_y = 0;
 always_ff @(posedge clk_vid) begin
@@ -1722,14 +1730,15 @@ always_ff @(posedge clk_vid) begin
   else if (de_prev && ~de) dg_y <= dg_y + 1'd1;
   if (de) dg_x <= dg_x + 1'd1; else dg_x <= 0;
 end
-wire [3:0] dg_cell = dg_x[5:2];
-wire       dg_area = mdiag_on_v && (mdiag_v != 0) && dg_y < 10'd4 && dg_x < 10'd64;
-wire       dg_bit  = (dg_cell == 4'd15) ? 1'b1 : mdiag_v[dg_cell];
-wire [23:0] dg_col = (dg_cell == 4'd15) ? 24'hFFFFFF :
+wire [4:0] dg_cell = dg_x[6:2];
+wire       dg_area = mdiag_on_v && dg_y < 10'd4 && dg_x < 10'd80;
+wire [19:0] dg_bits = {1'b1, sdiag_v, 1'b1, mdiag_v};
+wire       dg_bit  = dg_bits[dg_cell];
+wire [23:0] dg_col = (dg_cell == 5'd15 || dg_cell == 5'd19) ? 24'hFFFFFF :
                      !dg_bit ? 24'h202020 :
-                     (dg_cell == 4'd13) ? 24'hFFD000 :
-                     ((dg_cell >= 4'd2 && dg_cell <= 4'd4) || (dg_cell >= 4'd6 && dg_cell <= 4'd8) ||
-                      (dg_cell >= 4'd10 && dg_cell <= 4'd12)) ? 24'hFF2020 : 24'h20E020;
+                     (dg_cell == 5'd13) ? 24'hFFD000 :
+                     ((dg_cell >= 5'd2 && dg_cell <= 5'd4) || (dg_cell >= 5'd6 && dg_cell <= 5'd8) ||
+                      (dg_cell >= 5'd10 && dg_cell <= 5'd12)) ? 24'hFF2020 : 24'h20E020;
 
 always_ff @(posedge clk_vid) begin
   video_hs_reg  <= 0;
