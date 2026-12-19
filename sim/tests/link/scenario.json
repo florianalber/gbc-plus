@@ -1,0 +1,26 @@
+{
+  "description": "Two test ROMs talk over the link cable inside the core: sixteen bytes each way, ROM spot checks, a DMA from ROM, results into both save files. Game Boy 2 runs at double speed from the PSRAM.",
+  "variant": "gbclink",
+  "make": "make_roms.py",
+  "slots": {
+    "Game 1": "link_a.gbc",
+    "Game 2": "link_b.gbc"
+  },
+  "steps": [
+    ["wait", 2],
+    ["shot", "start"],
+    ["wait", 12],
+    ["shot", "gb1"],
+    ["press", "l", 2],
+    ["wait", 3],
+    ["shot", "gb2"]
+  ],
+  "expect": {
+    "link_bytes": 32,
+    "saves": {
+      "Save 1": {"offset": 0, "hex": "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf00415a"},
+      "Save 2": {"offset": 0, "hex": "101112131415161718191a1b1c1d1e1f00425a"}
+    },
+    "shots": ["gb1_gb1", "gb1_gb2", "gb1", "gb2"]
+  }
+}
