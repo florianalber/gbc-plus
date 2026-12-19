@@ -21,6 +21,13 @@ The menu follows GBA Plus: same names, same order.
 * **Enable GBA** (GBC), **Enable SGB**, **Enable Border**, **Custom Palette** (GB).
 * **Cartridge Mode**: Copy ROM (default) or Direct (repro).
 * **Protect Cartridge Save**: no writes reach the cartridge's save RAM.
+* **Load Last Memory** (Play Cartridge, Copy ROM): loads the last Memory made for this cartridge.
+
+The Pocket keeps Memories made with a physical cartridge only until the core is closed. So every
+Memory made from the menu during Play Cartridge also goes into a file of the core's own,
+`/Saves/<gbc|gb>/common/m_<title>_<checksum>.sta` (or the core's folder if the Pocket refuses
+`common`), one per cartridge, overwritten by the next one. "Load Last Memory" brings it back after
+a restart. Like every Memory on a cartridge, it does not change the cartridge's own save RAM.
 
 Always on, without a setting: Rewind, rumble, the copy of a cartridge's save to the SD card, and a quick start: the boot ROM runs silently at full speed behind a black screen, so the game appears after about half a second instead of after the logo. It still sets the colours for Game Boy games on the GBC.
 
@@ -28,8 +35,8 @@ Buttons: Y = Fast Forward, X = Rewind, as in GBA Plus.
 
 While Fast Forward, slow motion or rewind is on, a small icon shows in the top right corner:
 two arrows for 2x, three for 3x, a hollow one for 0.5x, orange arrows back for rewind.
-With Play Cartridge, a loading screen shows the game's title and one block per piece of the ROM,
-lit as it is read; the blocks dim while the save goes to the SD card.
+With Play Cartridge, a loading screen shows a pixel cartridge that fills up as the ROM is copied,
+the game's title and the percentage; "SAVE > SD" while the save goes to the SD card.
 
 ## Features
 
