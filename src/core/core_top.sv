@@ -1580,7 +1580,13 @@ synch_3 s16 (cart_physical_mode & cart_dumped & backup_req, save_phase_v, clk_vi
 
 wire        ovl_px, ovl_dim;
 wire [23:0] ovl_rgb;
-screen_overlay #(.TITLE_N(11), .GBA(0)) screen_overlay
+screen_overlay #(
+  .TITLE_N  ( 11 ),
+  .GBA      ( 0 ),
+  .CRED_N   ( 25 ),
+  .CREDIT   ( `isgbc ? "GBC-PLUS BY FLORIAN ALBER" : "GB-PLUS BY FLORIAN ALBER " ),
+  .CRED_LEN ( `isgbc ? 25 : 24 )
+) screen_overlay
 (
   .clk        ( clk_vid       ),
   .de         ( video_de_reg  ),
