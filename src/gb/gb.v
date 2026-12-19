@@ -58,6 +58,7 @@ module gb (
     // Bootrom features
 	input boot_gba_en,
    input fast_boot_en,
+	output boot_rom_on,           // the boot ROM is still mapped in (logo, header check)
 
 	// audio
 	output [15:0] audio_l,
@@ -884,6 +885,7 @@ end
 // writing 01(GB) or 11(GBC) to $ff50 disables the internal rom
 
 assign SS_Top_BACK[23] = boot_rom_enabled;
+assign boot_rom_on = boot_rom_enabled;
 
 always @(posedge clk_sys) begin
 	if(reset_ss)

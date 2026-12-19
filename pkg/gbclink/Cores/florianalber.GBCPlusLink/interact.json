@@ -3,7 +3,7 @@
     "magic": "APF_VER_1",
     "variables": [
       {
-        "name": "Reset core",
+        "name": "Reset Core",
         "id": 10,
         "type": "action",
         "enabled": true,
@@ -11,26 +11,67 @@
         "value": 1
       },
       {
-        "name": "Enable GBA",
-        "id": 1000,
-        "type": "check",
+        "name": "Fast Forward Mode",
+        "id": 20,
+        "type": "list",
         "enabled": true,
         "persist": true,
-        "address": "0xF1000000",
-        "mask": "0xFFFFFFFD",
+        "address": "0xF2000000",
+        "mask": "0xFFFFFBFF",
         "defaultval": 0,
-        "value": "0x00000002"
+        "options": [
+          {
+            "name": "Hold",
+            "value": "0x000"
+          },
+          {
+            "name": "Toggle",
+            "value": "0x400"
+          }
+        ]
       },
       {
-        "name": "Original Colors",
-        "id": 1001,
-        "type": "check",
+        "name": "Fast Forward Speed",
+        "id": 27,
+        "type": "list",
+        "enabled": true,
+        "persist": true,
+        "address": "0xF3000000",
+        "defaultval": 1,
+        "options": [
+          {
+            "name": "0.5x (Slow Motion)",
+            "value": 0
+          },
+          {
+            "name": "2x",
+            "value": 1
+          },
+          {
+            "name": "3x",
+            "value": 2
+          }
+        ]
+      },
+      {
+        "name": "Color Correction",
+        "id": 29,
+        "type": "list",
         "enabled": true,
         "persist": true,
         "address": "0xF2000000",
         "mask": "0xFFFFFFFD",
-        "defaultval": "0x00000002",
-        "value": "0x00000002"
+        "defaultval": 0,
+        "options": [
+          {
+            "name": "Off",
+            "value": "0x0"
+          },
+          {
+            "name": "On",
+            "value": "0x2"
+          }
+        ]
       },
       {
         "name": "Small Second Screen",
@@ -44,68 +85,15 @@
         "value": "0x00008000"
       },
       {
-        "name": "Enable FF",
-        "id": 1004,
+        "name": "Enable GBA",
+        "id": 1000,
         "type": "check",
         "enabled": true,
         "persist": true,
-        "address": "0xF2000000",
-        "mask": "0xFFFFFFF7",
-        "defaultval": "0x00000008",
-        "value": "0x00000008"
-      },
-      {
-        "name": "FF Speed",
-        "id": 1007,
-        "type": "list",
-        "enabled": true,
-        "persist": true,
-        "address": "0xF2000000",
-        "mask": "0xFFFFFCFF",
+        "address": "0xF1000000",
+        "mask": "0xFFFFFFFD",
         "defaultval": 0,
-        "options": [
-          {
-            "name": "2x",
-            "value": "0x000"
-          },
-          {
-            "name": "3x",
-            "value": "0x100"
-          }
-        ]
-      },
-      {
-        "name": "FF Tap To Latch",
-        "id": 1008,
-        "type": "check",
-        "enabled": true,
-        "persist": true,
-        "address": "0xF2000000",
-        "mask": "0xFFFFFBFF",
-        "defaultval": "0x00000400",
-        "value": "0x00000400"
-      },
-      {
-        "name": "Enable FF Sound",
-        "id": 1005,
-        "type": "check",
-        "enabled": true,
-        "persist": true,
-        "address": "0xF2000000",
-        "defaultval": 0,
-        "mask": "0xFFFFFFFB",
-        "value": "0x00000004"
-      },
-      {
-        "name": "No Audio Pops",
-        "id": 1006,
-        "type": "check",
-        "enabled": true,
-        "persist": true,
-        "address": "0xF2000000",
-        "mask": "0xFFFFFF7F",
-        "defaultval": "0x00000000",
-        "value": "0x00000080"
+        "value": "0x00000002"
       },
       {
         "name": "Cartridge Mode",
@@ -126,6 +114,17 @@
             "value": "0x4000"
           }
         ]
+      },
+      {
+        "name": "Protect Cartridge Save",
+        "id": 1009,
+        "type": "check",
+        "enabled": true,
+        "persist": true,
+        "address": "0xF2000000",
+        "mask": "0xFFFFF7FF",
+        "defaultval": 0,
+        "value": "0x00000800"
       }
     ],
     "messages": []

@@ -27,13 +27,13 @@
           },
           {
             "id": 4,
-            "name": "Switch Game Boy",
-            "key": "pad_trig_l"
+            "name": "Fast Forward",
+            "key": "pad_btn_y"
           },
           {
             "id": 5,
-            "name": "Fastforward",
-            "key": "pad_trig_r"
+            "name": "Switch Game Boy",
+            "key": "pad_trig_l"
           }
         ]
       }
