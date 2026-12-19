@@ -34,8 +34,6 @@ jobs:
         run: tests/cart/run.sh
       - name: Loading screen and indicator
         run: tests/overlay/run.sh
-      - name: Frame blending
-        run: tests/video/run.sh
 
   build:
     runs-on: ubuntu-latest

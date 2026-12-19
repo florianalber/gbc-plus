@@ -18,7 +18,6 @@ The menu follows GBA Plus: same names, same order.
 * **Fast Forward Mode**: Hold (default) or Toggle.
 * **Fast Forward Speed**: 0.5x (Slow Motion), 2x (default) or 3x. Fast forward and slow motion are silent.
 * **Color Correction** (GBC): Off (default) shows the game's own colours.
-* **Frame Blending** (GBC): Off (default). On shows each frame mixed with the one before, so effects that games draw on every other frame look transparent instead of flickering. Smears fast motion a little.
 * **Enable GBA** (GBC), **Enable SGB**, **Enable Border**, **Custom Palette** (GB).
 * **Cartridge Mode**: Copy ROM (default) or Direct (repro).
 * **Protect Cartridge Save**: no writes reach the cartridge's save RAM.
