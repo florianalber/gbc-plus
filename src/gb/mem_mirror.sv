@@ -36,6 +36,10 @@ module mem_mirror #(
     output reg         finished = 0,  // stays high until save and load are low
     output reg         failed = 0,
     output reg         load_sent = 0, // a load's data went to the savestate address (pulse)
+    // what the last attempt did, for a test build: [0] save, [1] load, [4:2] result of the first
+    // open, [5] second folder tried, [8:6] its result, [9] write/read asked, [12:10] its result,
+    // [13] no answer, [14] done
+    output reg  [14:0] diag = 0,
 
     // parameter struct for "open file", read by the Pocket
     input  wire [31:0] bridge_addr,
@@ -139,20 +143,22 @@ module mem_mirror #(
         timer <= 0;
         path  <= 0;
         if (!finished) begin
-          if (save_2)      begin is_load <= 0; state <= OPEN; end
-          else if (load_2) begin is_load <= 1; state <= OPEN; end
+          if (save_2)      begin is_load <= 0; state <= OPEN; diag <= 15'd1; end
+          else if (load_2) begin is_load <= 1; state <= OPEN; diag <= 15'd2; end
         end
       end
       OPEN: begin cmd_open <= 1; settle <= 0; state <= OPEN_WAIT; end
       OPEN_WAIT: begin
         cmd_open <= ~&settle;   // hold the request until the bridge has seen its edge
         if (done_now) begin
+          if (!path) diag[4:2] <= cmd_err; else begin diag[5] <= 1; diag[8:6] <= cmd_err; end
           if (cmd_err <= 3'd1) state <= XFER;       // 0 opened, 1 created
           else if (!path) begin path <= 1; state <= OPEN; end
           else begin failed <= 1; state <= DONE; end
         end
       end
       XFER: begin
+        diag[9]   <= 1;
         cmd_write <= ~is_load;
         cmd_read  <= is_load;
         settle    <= 0;
@@ -162,6 +168,7 @@ module mem_mirror #(
         cmd_write <= ~is_load & ~&settle;
         cmd_read  <= is_load & ~&settle;
         if (done_now) begin
+          diag[12:10] <= cmd_err;
           failed    <= (cmd_err != 0);
           load_sent <= is_load;
           state     <= DONE;
@@ -169,6 +176,7 @@ module mem_mirror #(
       end
       DONE: begin
         finished <= 1;
+        diag[14] <= 1;
         if (!save_2 && !load_2) begin finished <= 0; failed <= 0; state <= IDLE; end
       end
       default: state <= IDLE;
@@ -176,6 +184,7 @@ module mem_mirror #(
 
     if (&timer && state != IDLE && state != DONE) begin
       failed    <= 1;
+      diag[13]  <= 1;
       load_sent <= is_load && (state == XFER_WAIT);
       state     <= DONE;
     end

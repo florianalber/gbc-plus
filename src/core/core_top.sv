@@ -1133,6 +1133,7 @@ cart_backup #(.PREFIX(BACKUP_PREFIX), .TIMEOUT_BITS(29)) cart_backup
 // menu entry "Load Last Memory" brings it back. See mem_mirror.sv and rewind_ctrl.sv.
 localparam MIRROR_PATH0 = `isgbc ? "/Saves/gbc/common/" : "/Saves/gb/common/";
 
+logic [14:0] mirror_diag;
 logic mirror_ready_74, mirror_load_sent, mirror_sent_t = 0, mirror_sent_s1 = 0;
 logic [18:0] mirror_bytes_74, mirror_size_74;
 synch_3 s20 (mirror_ready,    mirror_ready_74,  clk_74a);
@@ -1161,6 +1162,7 @@ mem_mirror #(.PATH0(MIRROR_PATH0), .PATH1(BACKUP_PREFIX)) mem_mirror
   .finished       ( mirror_finished            ),
   .failed         (                            ),
   .load_sent      ( mirror_load_sent           ),
+  .diag           ( mirror_diag                ),
 
   .bridge_addr    ( bridge_addr                ),
   .bridge_rd_data ( mirror_struct_data         ),
@@ -1705,6 +1707,28 @@ screen_overlay #(
   .ovl_dim    ( ovl_dim       )
 );
 
+// TEST BUILD: what mem_mirror did last, as 16 cells of 4x4 pixels in the top left corner
+// (Play Cartridge only). Cell n shows bit n: green for flags, red for result codes,
+// yellow for "no answer"; dark = 0. Cell 15 is always white (marks the end).
+logic [14:0] mdiag_v;
+logic        mdiag_on_v;
+synch_3 #(.WIDTH(15)) s26 (mirror_diag, mdiag_v, clk_vid);
+synch_3 s27 (mirror_on, mdiag_on_v, clk_vid);
+reg [9:0] dg_x = 0, dg_y = 0;
+always_ff @(posedge clk_vid) begin
+  if (video_vs_reg) dg_y <= 0;
+  else if (de_prev && ~de) dg_y <= dg_y + 1'd1;
+  if (de) dg_x <= dg_x + 1'd1; else dg_x <= 0;
+end
+wire [3:0] dg_cell = dg_x[5:2];
+wire       dg_area = mdiag_on_v && (mdiag_v != 0) && dg_y < 10'd4 && dg_x < 10'd64;
+wire       dg_bit  = (dg_cell == 4'd15) ? 1'b1 : mdiag_v[dg_cell];
+wire [23:0] dg_col = (dg_cell == 4'd15) ? 24'hFFFFFF :
+                     !dg_bit ? 24'h202020 :
+                     (dg_cell == 4'd13) ? 24'hFFD000 :
+                     ((dg_cell >= 4'd2 && dg_cell <= 4'd4) || (dg_cell >= 4'd6 && dg_cell <= 4'd8) ||
+                      (dg_cell >= 4'd10 && dg_cell <= 4'd12)) ? 24'hFF2020 : 24'h20E020;
+
 always_ff @(posedge clk_vid) begin
   video_hs_reg  <= 0;
   video_de_reg  <= 0;
@@ -1713,7 +1737,7 @@ always_ff @(posedge clk_vid) begin
   if (de) begin
     video_de_reg  <= 1;
 
-    video_rgb_reg <= video_rgb_gb;
+    video_rgb_reg <= dg_area ? dg_col : video_rgb_gb;
   end else if (de_prev && ~de) begin
     video_rgb_reg <= 24'h0;
   end
