@@ -304,8 +304,9 @@ wire            osnotify_adapter_play;
 // bridge target commands
 // synchronous to clk_74a
 
-// driven by cart_backup (SD backup of a physical cartridge's save)
-wire            target_dataslot_read = 1'b0;
+// driven by cart_backup (SD backup of a physical cartridge's save) and mem_mirror
+// (Memories of a physical cartridge); cart_backup only runs at the start of Play Cartridge
+wire            target_dataslot_read;
 wire            target_dataslot_write;
 wire            target_dataslot_getfile = 1'b0;
 wire            target_dataslot_openfile;
@@ -319,9 +320,10 @@ wire    [31:0]  target_dataslot_slotoffset = 32'd0;
 wire    [31:0]  target_dataslot_bridgeaddr;
 wire    [31:0]  target_dataslot_length;
 
-wire    [31:0]  target_buffer_param_struct = 32'h30000000; // cart_backup's "open file" struct
+wire            backup_sel;   // cart_backup has the target commands, else mem_mirror
+wire    [31:0]  target_buffer_param_struct = backup_sel ? 32'h30000000 : 32'h60000000; // "open file" structs
 wire    [31:0]  target_buffer_resp_struct  = 32'h30000000; // unused
-wire    [31:0]  backup_rd_data;
+wire    [31:0]  backup_rd_data, mirror_rd_data, mirror_struct_data;
     
 // bridge data slot access
 // synchronous to clk_74a
@@ -447,6 +449,8 @@ always_comb begin
     32'h2xxxxxxx: begin bridge_rd_data = save_rd_data;                end
     32'h3xxxxxxx: begin bridge_rd_data = backup_rd_data;              end
     32'h4xxxxxxx: begin bridge_rd_data = save_state_bridge_read_data; end
+    32'h5xxxxxxx: begin bridge_rd_data = mirror_rd_data;              end
+    32'h6xxxxxxx: begin bridge_rd_data = mirror_struct_data;          end
     32'hF8xxxxxx: begin bridge_rd_data = cmd_bridge_rd_data;          end
     32'hF1000000: begin bridge_rd_data = int_bridge_read_data;        end
     32'hF2000000: begin bridge_rd_data = int_bridge_read_data;        end
@@ -459,10 +463,13 @@ reg [31:0] boot_settings = 32'h0;
 reg [31:0] run_settings  = 32'h0;
 // Fast Forward Speed in a register of its own, so the menu's values are 0, 1, 2 in menu order
 reg  [1:0] ff_speed_set  = 2'd1; // 0 = 0.5x (slow motion), 1 = 2x, 2 = 3x
+reg        mirror_load_req = 0; // menu "Load Last Memory", until mem_mirror is done with it
+wire       mirror_finished, mirror_on_74;
 logic [31:0] int_bridge_read_data;
 
 always_ff @(posedge clk_74a) begin
   reset_timer <= 0; //! Always default this to zero
+  if (mirror_finished || !mirror_on_74) mirror_load_req <= 0;
 
   if(bridge_wr) begin
     case (bridge_addr)
@@ -470,6 +477,7 @@ always_ff @(posedge clk_74a) begin
       32'hF1000000: begin boot_settings  <= bridge_wr_data; reset_timer <= 1; end //! System Settings
       32'hF2000000: begin run_settings   <= bridge_wr_data;                   end //! Runtime settings
       32'hF3000000: begin ff_speed_set   <= bridge_wr_data[1:0];              end //! Fast Forward Speed
+      32'hF4000000: begin mirror_load_req <= 1;                               end //! Load Last Memory
     endcase
   end
 
@@ -650,6 +658,13 @@ save_handler save_handler
   logic [31:0] save_state_bridge_read_data;
 
   logic apf_ss_save, apf_ss_load, apf_ss_req, apf_ss_ack, apf_ss_busy, apf_ss_active, apf_ss_done;
+  logic mirror_ready, mirror_written, mirror_rd_en, mirror_load_sent_s;
+  logic [18:0] mirror_bytes, mirror_rd_addr;
+  logic [15:0] mirror_rd_q;
+  wire mirror_on = cart_physical_mode & cart_dumped & ~cart_direct & ~backup_req;
+  logic mm_open, mm_write, mm_read, cb_open, cb_write;
+  logic [15:0] mm_id, cb_id;
+  logic [31:0] mm_baddr, cb_baddr, mm_len, cb_len;
   logic [63:0] apf_ss_dout;
   logic rewinding;
 
@@ -697,6 +712,7 @@ save_handler save_handler
     .ss_ack                       ( apf_ss_ack                  ),
 
     .ss_busy                      ( apf_ss_busy                 ),
+    .local_load_done              ( mirror_load_sent_s          ),
     .active                       ( apf_ss_active               ),
     .load_data_done               ( apf_ss_done                 )
   );
@@ -731,6 +747,14 @@ save_handler save_handler
     .apf_active ( apf_ss_active                     ),
     .apf_done   ( apf_ss_done                       ),
     .clear      ( ~reset_n_s                        ),
+
+    .mirror_en      ( mirror_on & inmenu_s          ),
+    .mirror_ready   ( mirror_ready                  ),
+    .mirror_bytes   ( mirror_bytes                  ),
+    .mirror_written ( mirror_written                ),
+    .rd_en          ( mirror_rd_en                  ),
+    .rd_addr        ( mirror_rd_addr                ),
+    .rd_data        ( mirror_rd_q                   ),
     .apf_save_hold ( cart_save_hold                 ),
     .apf_busy   ( apf_ss_busy                       ),
     .apf_req    ( apf_ss_req                        ),
@@ -1095,13 +1119,85 @@ cart_backup #(.PREFIX(BACKUP_PREFIX), .TIMEOUT_BITS(29)) cart_backup
   .bridge_addr    ( bridge_addr                ),
   .bridge_rd_data ( backup_rd_data             ),
 
-  .cmd_open       ( target_dataslot_openfile   ),
-  .cmd_write      ( target_dataslot_write      ),
+  .cmd_open       ( cb_open                    ),
+  .cmd_write      ( cb_write                   ),
   .cmd_done       ( target_dataslot_done       ),
   .cmd_err        ( target_dataslot_err        ),
-  .cmd_id         ( target_dataslot_id         ),
-  .cmd_bridgeaddr ( target_dataslot_bridgeaddr ),
-  .cmd_length     ( target_dataslot_length     )
+  .cmd_id         ( cb_id                      ),
+  .cmd_bridgeaddr ( cb_baddr                   ),
+  .cmd_length     ( cb_len                     )
+);
+
+// Memories made during Play Cartridge (copy mode): the Pocket forgets them when the core is
+// closed, so the last one made from the menu also goes into a file of the core's own, and the
+// menu entry "Load Last Memory" brings it back. See mem_mirror.sv and rewind_ctrl.sv.
+localparam MIRROR_PATH0 = `isgbc ? "/Saves/gbc/common/" : "/Saves/gb/common/";
+
+logic mirror_ready_74, mirror_load_sent, mirror_sent_t = 0, mirror_sent_s1 = 0;
+logic [18:0] mirror_bytes_74, mirror_size_74;
+synch_3 s20 (mirror_ready,    mirror_ready_74,  clk_74a);
+synch_3 s21 (mirror_on,       mirror_on_74,     clk_74a);
+synch_3 s22 (mirror_finished, mirror_written,   clk_sys);
+synch_3 #(.WIDTH(19)) s23 (mirror_bytes,              mirror_bytes_74, clk_74a);  // stable while ready
+synch_3 #(.WIDTH(19)) s24 (savestate_size[18:0],      mirror_size_74,  clk_74a);  // stable while playing
+assign backup_sel = backup_req_74;
+
+always_ff @(posedge clk_74a) if (mirror_load_sent) mirror_sent_t <= ~mirror_sent_t;
+logic mirror_sent_ts;
+synch_3 s25 (mirror_sent_t, mirror_sent_ts, clk_sys);
+always_ff @(posedge clk_sys) mirror_sent_s1 <= mirror_sent_ts;
+assign mirror_load_sent_s = mirror_sent_ts ^ mirror_sent_s1;
+
+mem_mirror #(.PATH0(MIRROR_PATH0), .PATH1(BACKUP_PREFIX)) mem_mirror
+(
+  .clk            ( clk_74a                    ),
+
+  .save           ( mirror_ready_74 & ~backup_req_74 ),
+  .save_bytes     ( mirror_bytes_74            ),
+  .load           ( mirror_load_req & ~backup_req_74 ),
+  .load_bytes     ( mirror_size_74             ),
+  .title          ( cart_title                 ),
+  .checksum       ( cart_checksum              ),
+  .finished       ( mirror_finished            ),
+  .failed         (                            ),
+  .load_sent      ( mirror_load_sent           ),
+
+  .bridge_addr    ( bridge_addr                ),
+  .bridge_rd_data ( mirror_struct_data         ),
+
+  .cmd_open       ( mm_open                    ),
+  .cmd_write      ( mm_write                   ),
+  .cmd_read       ( mm_read                    ),
+  .cmd_done       ( target_dataslot_done       ),
+  .cmd_err        ( target_dataslot_err        ),
+  .cmd_id         ( mm_id                      ),
+  .cmd_bridgeaddr ( mm_baddr                   ),
+  .cmd_length     ( mm_len                     )
+);
+
+assign target_dataslot_openfile   = backup_sel ? cb_open  : mm_open;
+assign target_dataslot_write      = backup_sel ? cb_write : mm_write;
+assign target_dataslot_read       = backup_sel ? 1'b0     : mm_read;
+assign target_dataslot_id         = backup_sel ? cb_id    : mm_id;
+assign target_dataslot_bridgeaddr = backup_sel ? cb_baddr : mm_baddr;
+assign target_dataslot_length     = backup_sel ? cb_len   : mm_len;
+
+// the copy in PSRAM, read by the Pocket at 0x5xxxxxxx
+data_unloader #(
+  .ADDRESS_MASK_UPPER_4 ( 4'h5 ),
+  .ADDRESS_SIZE         ( 19   ),
+  .READ_MEM_CLOCK_DELAY ( 24   ),
+  .INPUT_WORD_SIZE      ( 2    )
+) mirror_unloader (
+  .clk_74a              ( clk_74a              ),
+  .clk_memory           ( clk_sys              ),
+  .bridge_rd            ( bridge_rd            ),
+  .bridge_endian_little ( bridge_endian_little ),
+  .bridge_addr          ( bridge_addr          ),
+  .bridge_rd_data       ( mirror_rd_data       ),
+  .read_en              ( mirror_rd_en         ),
+  .read_addr            ( mirror_rd_addr       ),
+  .read_data            ( mirror_rd_q          )
 );
 
 // The RAM related mapper registers as the game last wrote them. They are part of the savestate;

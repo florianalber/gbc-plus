@@ -18,6 +18,8 @@ module tb;
   reg gb_busy = 0, gb_req = 0; reg [63:0] gb_din = 0;
   reg apf_save = 0, apf_load = 0, apf_active = 0, apf_ack = 0, apf_save_hold = 0, apf_done = 0, clear = 0; reg [63:0] apf_dout = 0;
   wire apf_busy, apf_req;
+  reg mirror_en = 0, mirror_written = 0, rd_en = 0; reg [18:0] rd_addr = 0;
+  wire mirror_ready; wire [18:0] mirror_bytes; wire [15:0] rd_data;
   wire chip, bank, wr, rd; wire [21:0] addr; wire [15:0] wdata, rdata0, rdata1;
   wire busy0, busy1, rav0, rav1;
   wire [21:16] a0, a1; wire [15:0] dq0, dq1;
@@ -29,6 +31,8 @@ module tb;
     .gb_din(gb_din), .gb_dout(gb_dout), .gb_ack(gb_ack),
     .apf_save(apf_save), .apf_load(apf_load), .apf_active(apf_active), .apf_done(apf_done), .clear(clear),
     .apf_save_hold(apf_save_hold), .apf_busy(apf_busy),
+    .mirror_en(mirror_en), .mirror_ready(mirror_ready), .mirror_bytes(mirror_bytes), .mirror_written(mirror_written),
+    .rd_en(rd_en), .rd_addr(rd_addr), .rd_data(rd_data),
     .apf_req(apf_req), .apf_dout(apf_dout), .apf_ack(apf_ack),
     .ps_chip(chip), .ps_bank(bank), .ps_addr(addr), .ps_write(wr), .ps_read(rd), .ps_wdata(wdata),
     .ps_busy(chip ? busy1 : busy0), .ps_ravail(chip ? rav1 : rav0), .ps_rdata(chip ? rdata1 : rdata0));
@@ -177,6 +181,32 @@ module tb;
     repeat (20000 * 4) @(posedge clk);
     check(apf_words - w0 == WORDS, "and runs afterwards");
     apf_active = 0;
+    // 3c. a save for the Pocket with the mirror on: also lands in PSRAM, readable at the port
+    repeat (20000 * 2) @(posedge clk);
+    while (dut.active | gb_busy) @(posedge clk);
+    w0 = apf_words; mirror_en = 1;
+    apf_active = 1; apf_save = 1; @(posedge clk); #1 apf_save = 0;
+    @(posedge gb_busy); g = gen;
+    repeat (20000 * 4) @(posedge clk);
+    apf_active = 0; mirror_en = 0;
+    check(apf_words - w0 == WORDS, "Pocket save still gets its whole stream");
+    check(mirror_ready && mirror_bytes == WORDS * 8, "mirror holds the whole save");
+    s0 = saves; repeat (20000 * 8) @(posedge clk);
+    check(saves == s0, "no snapshots while the copy waits");
+    e0 = 0;
+    for (i = 0; i < WORDS * 4; i = i + 1) begin   // like data_unloader: 16 bits, held for 24 clocks
+      @(posedge clk); #1 rd_addr = i * 2; rd_en = 1; repeat (24) @(posedge clk); #1
+      if (rd_data !== ((word(g, i / 4) >> (16 * (i % 4))) & 16'hFFFF)) begin
+        e0 = e0 + 1; if (e0 < 6) $display("      port %0d: %h, want %h", i, rd_data, (word(g, i / 4) >> (16 * (i % 4))) & 16'hFFFF);
+      end
+      rd_en = 0; repeat (3) @(posedge clk);
+    end
+    check(e0 == 0, "every word reads back through the port");
+    errors = errors + e0;
+    mirror_written = 1; repeat (10) @(posedge clk); mirror_written = 0;
+    check(!mirror_ready, "released after the writer is done");
+    repeat (20000 * 8) @(posedge clk);
+    check(saves > s0, "snapshots resume");
     // 4. a load from the Pocket goes through the inbox into the core
     l0 = loads; e0 = errors;
     pocket_load(5000, WORDS);
@@ -208,9 +238,9 @@ module tb;
     clear = 1; repeat (10) @(posedge clk); clear = 0; reset = 0;
     repeat (20000 * 2) @(posedge clk);
     check(loads == l0 && !dut.in_full, "reset by the Pocket drops a waiting state");
-    // 5. the ring wraps over all 63 slots and reset empties it
+    // 5. the ring wraps over all 62 slots and reset empties it
     repeat (20000 * 3 * 70) @(posedge clk);
-    check(dut.count == 63, "ring fills to 63 snapshots");
+    check(dut.count == 62, "ring fills to 62 snapshots");
     button = 1; repeat (20000 * 2 * 70) @(posedge clk);
     check(errors == 0 && dut.count == 1, "rewind across both chips and the wrap");
     button = 0; reset = 1; repeat (10) @(posedge clk); reset = 0; repeat (3000) @(posedge clk);

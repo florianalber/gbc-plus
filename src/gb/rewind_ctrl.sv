@@ -23,6 +23,12 @@
 // there as soon as the core runs. A rewind transfer that is under way when
 // a load comes in is cut short: its PSRAM accesses are skipped, and whatever
 // it leaves in the core is overwritten by the inbox afterwards.
+//
+// Mirror (slot 62, the ring then has 62): while mirror_en is high, a save for
+// the Pocket is also copied into PSRAM on its way out. The Pocket keeps the
+// Memories of a physical cartridge only until the core is closed, so the core
+// writes that copy to a file of its own on the SD card (mem_mirror.sv), which
+// reads it through the rd_* port.
 
 `default_nettype none
 
@@ -56,6 +62,15 @@ module rewind_ctrl #(
     input  wire        apf_active,  // a Memory or Sleep transfer is under way
     input  wire        apf_done,    // the Pocket has sent all data of a load and asked for it
     input  wire        clear,       // the Pocket reset the core: a waiting inbox is dropped
+
+    // mirror of the Pocket's saves
+    input  wire        mirror_en,   // copy the next save for the Pocket (sampled at its start)
+    output reg         mirror_ready = 0, // a copy waits to be written to the SD card
+    output wire [18:0] mirror_bytes,
+    input  wire        mirror_written,   // it has been written (or that failed): let go of it
+    input  wire        rd_en,       // read port for the writer: byte address, 16 bits, held
+    input  wire [18:0] rd_addr,     //   for a fixed number of clocks (data_unloader)
+    output reg  [15:0] rd_data,
     input  wire        apf_save_hold, // a save for the Pocket waits while this is high (cartridge is being written)
     output wire        apf_busy,    // gb_busy as far as the Pocket's transfers are concerned
     output wire        apf_req,
@@ -76,9 +91,10 @@ module rewind_ctrl #(
 
   localparam SLOTS_LOG2 = 6;      // 2 chips x 2 dies x 16 slots
   localparam SLOT_WORDS_LOG2 = 18; // 512 KiB per slot, a full state is 362 KiB
-  localparam [SLOTS_LOG2-1:0] INBOX = 6'd63;   // the Pocket's loads
-  localparam [SLOTS_LOG2-1:0] LAST  = 6'd62;   // the ring is slots 0..62
-  localparam [SLOTS_LOG2:0]   RING  = 7'd63;
+  localparam [SLOTS_LOG2-1:0] INBOX  = 6'd63;  // the Pocket's loads
+  localparam [SLOTS_LOG2-1:0] MIRROR = 6'd62;  // copy of the last save for the Pocket
+  localparam [SLOTS_LOG2-1:0] LAST   = 6'd61;  // the ring is slots 0..61
+  localparam [SLOTS_LOG2:0]   RING   = 7'd62;
 
   reg [SLOTS_LOG2-1:0] head = 0;   // next slot to write
   reg [SLOTS_LOG2:0]   count = 0;  // valid snapshots, ending at head-1
@@ -118,15 +134,37 @@ module rewind_ctrl #(
   reg        in_any = 0;           // at least one word arrived
 
   wire frame = vsync & ~vsync_1;
-  wire apf_wants = apf_save | apf_load | pend_save | apf_active | in_run | in_full;
-  wire ps_free = (state != WORD_GAP) && (state != WORD_WAIT);  // the ring has no access outstanding
+  // mirror
+  localparam [2:0] M_IDLE = 0, M_WORD = 1, M_GAP = 2, M_WAIT = 3, M_ACK = 4;
+  reg [2:0]  mstate = M_IDLE;
+  reg        m_cap = 0;            // the running save for the Pocket is being copied
+  reg        m_seen = 0;           // ... and gb_savestates has started it
+  reg        m_ack = 0, m_ackd = 0;
+  reg [SLOT_WORDS_LOG2-1:0] mptr;
+  reg [63:0] mdata;
+  reg [1:0]  mwidx;
+  assign mirror_bytes = {mptr, 1'b0};
+
+  // read port
+  localparam [1:0] R_IDLE = 0, R_GAP = 1, R_WAIT = 2;
+  reg [1:0]  rstate = R_IDLE;
+  reg        rd_en_1 = 0, rd_pend = 0;
+
+  wire apf_wants = apf_save | apf_load | pend_save | apf_active | in_run | in_full | mirror_ready;
+  wire ring_free  = (state != WORD_GAP) && (state != WORD_WAIT);   // the ring has no access outstanding
+  wire inbox_free = (istate != I_GAP) && (istate != I_WAIT);
+  wire mirror_free = (mstate != M_GAP) && (mstate != M_WAIT) && (rstate == R_IDLE);
+  wire ps_free = ring_free && mirror_free;
 
   assign gb_dout  = active ? data : apf_dout;
-  assign gb_ack   = active ? my_ack : (apf_ack & ~in_run);
+  assign gb_ack   = active ? my_ack : m_cap ? m_ack : (apf_ack & ~in_run);
   assign apf_req  = in_run ? in_req : (gb_req & ~active);
   assign apf_busy = in_run | (gb_busy & ~active);
 
+  reg issued;   // one PSRAM access may start per clock; the ring, inbox, mirror and read port take turns
+
   always @(posedge clk) begin
+    issued = 0;
     vsync_1  <= vsync;
     busy_1   <= gb_busy;
     gb_save  <= 0;
@@ -165,6 +203,11 @@ module rewind_ctrl #(
           if (~gb_busy && !apf_save_hold && !in_run) begin
             gb_save   <= 1;
             pend_save <= 0;
+            if (mirror_en && !mirror_ready) begin
+              m_cap  <= 1;
+              m_seen <= 0;
+              mptr   <= 0;
+            end
           end
         end else if (enable && !hold_off && !apf_wants && !gb_busy && startup == START_FRAMES) begin
           if (button) begin
@@ -232,7 +275,8 @@ module rewind_ctrl #(
         abort  <= 1;
         my_ack <= 1;
         state  <= RUN;
-      end else if (~ps_busy && !in_run) begin
+      end else if (~ps_busy && !in_run && mirror_free) begin
+        issued = 1;
         ps_chip  <= slot[5];
         ps_bank  <= slot[4];
         ps_addr  <= {slot[3:0], ptr};
@@ -287,7 +331,8 @@ module rewind_ctrl #(
         istate  <= I_IDLE;
       end
 
-      I_WORD: if (~ps_busy && ps_free) begin
+      I_WORD: if (~ps_busy && ring_free && mirror_free && !rd_pend && !issued) begin
+        issued = 1;
         ps_chip  <= INBOX[5];
         ps_bank  <= INBOX[4];
         ps_addr  <= {INBOX[3:0], iptr};
@@ -306,6 +351,72 @@ module rewind_ctrl #(
       end
 
       default: istate <= I_IDLE;
+    endcase
+
+    // ---- mirror: copies a save for the Pocket on its way out
+    m_ack <= 0;
+    if (apf_ack) m_ackd <= 1;
+    if (m_cap && gb_busy) m_seen <= 1;
+    case (mstate)
+      M_IDLE: if (m_cap && gb_req) begin
+        mdata  <= gb_din;
+        mwidx  <= 0;
+        m_ackd <= 0;
+        mstate <= M_WORD;
+      end else if (m_cap && m_seen && !gb_busy) begin
+        m_cap        <= 0;
+        mirror_ready <= (mptr != 0);
+      end
+
+      M_WORD: if (~ps_busy && ring_free && inbox_free && rstate == R_IDLE && !issued) begin
+        issued = 1;
+        ps_chip  <= MIRROR[5];
+        ps_bank  <= MIRROR[4];
+        ps_addr  <= {MIRROR[3:0], mptr};
+        ps_wdata <= mdata[15:0];
+        ps_write <= 1;
+        mstate   <= M_GAP;
+      end
+
+      M_GAP: mstate <= M_WAIT;
+
+      M_WAIT: if (~ps_busy) begin
+        mdata  <= {16'h0, mdata[63:16]};
+        mptr   <= mptr + 1'd1;
+        mwidx  <= mwidx + 1'd1;
+        mstate <= (mwidx == 2'd3) ? M_ACK : M_WORD;
+      end
+
+      // the Pocket has taken the word as well: now gb_savestates may go on
+      M_ACK: if (m_ackd | apf_ack) begin
+        m_ack  <= 1;
+        mstate <= M_IDLE;
+      end
+
+      default: mstate <= M_IDLE;
+    endcase
+    if (mirror_written) mirror_ready <= 0;
+
+    // ---- read port for the SD writer
+    rd_en_1 <= rd_en;
+    if (rd_en & ~rd_en_1) rd_pend <= 1;
+    case (rstate)
+      R_IDLE: if (rd_pend && ~ps_busy && ring_free && inbox_free && mstate != M_GAP && mstate != M_WAIT
+                  && !issued) begin
+        issued = 1;
+        ps_chip <= MIRROR[5];
+        ps_bank <= MIRROR[4];
+        ps_addr <= {MIRROR[3:0], rd_addr[18:1]};
+        ps_read <= 1;
+        rd_pend <= 0;
+        rstate  <= R_GAP;
+      end
+      R_GAP: rstate <= R_WAIT;
+      R_WAIT: if (ps_ravail) begin
+        rd_data <= ps_rdata;
+        rstate  <= R_IDLE;
+      end
+      default: rstate <= R_IDLE;
     endcase
 
     if (clear) begin

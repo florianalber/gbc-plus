@@ -37,6 +37,9 @@ module save_state_controller (
 
     input wire ss_busy,
 
+    // the core's own load (mem_mirror) has written all its data: like the Pocket's "request load"
+    input wire local_load_done,
+
     // a save or load for the Pocket is under way (or its data has started to arrive)
     output wire active,
     // a load: the Pocket has asked for it, so all its data is in, and the FIFO is read empty
@@ -273,6 +276,8 @@ module save_state_controller (
       savestate_load_err <= 0;
 
       ss_save <= 1;
+    end else if (local_load_done && save_state_loading) begin
+      save_state_saving_req <= 1;
     end else if (savestate_load_s && ~prev_savestate_load) begin
       // Begin APF savestate load (data is already copied into ss manager)
       save_state_saving_req <= 1;
