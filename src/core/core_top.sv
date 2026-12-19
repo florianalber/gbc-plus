@@ -282,7 +282,9 @@ wire            rtc_valid;
 wire            savestate_supported   = 1;
 wire    [31:0]  savestate_addr        = 32'h40000000;
 wire    [31:0]  savestate_size        = 49968 + cart_ram_size_bytes; // 32768 + 16384 + 160 + 128 + 528 + cart_ram_size_bytes
-wire    [31:0]  savestate_maxloadsize = savestate_size;
+// the largest state (128 KiB cartridge RAM): with Play Cartridge the size is only known once the
+// cartridge has been copied, and the Pocket asks before that when it wakes up
+wire    [31:0]  savestate_maxloadsize = 49968 + 131072;
 
 wire            savestate_start;
 wire            savestate_start_ack;
@@ -647,7 +649,7 @@ save_handler save_handler
 
   logic [31:0] save_state_bridge_read_data;
 
-  logic apf_ss_save, apf_ss_load, apf_ss_req, apf_ss_ack, apf_ss_busy, apf_ss_active;
+  logic apf_ss_save, apf_ss_load, apf_ss_req, apf_ss_ack, apf_ss_busy, apf_ss_active, apf_ss_done;
   logic [63:0] apf_ss_dout;
   logic rewinding;
 
@@ -695,7 +697,8 @@ save_handler save_handler
     .ss_ack                       ( apf_ss_ack                  ),
 
     .ss_busy                      ( apf_ss_busy                 ),
-    .active                       ( apf_ss_active               )
+    .active                       ( apf_ss_active               ),
+    .load_data_done               ( apf_ss_done                 )
   );
 
   ///////////////////////////// Rewind /////////////////////////////////
@@ -726,6 +729,8 @@ save_handler save_handler
     .apf_save   ( apf_ss_save                       ),
     .apf_load   ( apf_ss_load                       ),
     .apf_active ( apf_ss_active                     ),
+    .apf_done   ( apf_ss_done                       ),
+    .clear      ( ~reset_n_s                        ),
     .apf_save_hold ( cart_save_hold                 ),
     .apf_busy   ( apf_ss_busy                       ),
     .apf_req    ( apf_ss_req                        ),

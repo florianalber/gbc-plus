@@ -16,7 +16,7 @@ module tb;
   reg reset = 0, enable = 1, button = 0, hold_off = 0, vsync = 0;
   wire rewinding, gb_save, gb_load, gb_ack; wire [63:0] gb_dout;
   reg gb_busy = 0, gb_req = 0; reg [63:0] gb_din = 0;
-  reg apf_save = 0, apf_load = 0, apf_active = 0, apf_ack = 0, apf_save_hold = 0; reg [63:0] apf_dout = 0;
+  reg apf_save = 0, apf_load = 0, apf_active = 0, apf_ack = 0, apf_save_hold = 0, apf_done = 0, clear = 0; reg [63:0] apf_dout = 0;
   wire apf_busy, apf_req;
   wire chip, bank, wr, rd; wire [21:0] addr; wire [15:0] wdata, rdata0, rdata1;
   wire busy0, busy1, rav0, rav1;
@@ -27,7 +27,8 @@ module tb;
     .clk(clk), .reset(reset), .enable(enable), .button(button), .hold_off(hold_off), .vsync(vsync),
     .rewinding(rewinding), .gb_save(gb_save), .gb_load(gb_load), .gb_busy(gb_busy), .gb_req(gb_req),
     .gb_din(gb_din), .gb_dout(gb_dout), .gb_ack(gb_ack),
-    .apf_save(apf_save), .apf_load(apf_load), .apf_active(apf_active), .apf_save_hold(apf_save_hold), .apf_busy(apf_busy),
+    .apf_save(apf_save), .apf_load(apf_load), .apf_active(apf_active), .apf_done(apf_done), .clear(clear),
+    .apf_save_hold(apf_save_hold), .apf_busy(apf_busy),
     .apf_req(apf_req), .apf_dout(apf_dout), .apf_ack(apf_ack),
     .ps_chip(chip), .ps_bank(bank), .ps_addr(addr), .ps_write(wr), .ps_read(rd), .ps_wdata(wdata),
     .ps_busy(chip ? busy1 : busy0), .ps_ravail(chip ? rav1 : rav0), .ps_rdata(chip ? rdata1 : rdata0));
@@ -96,17 +97,50 @@ module tb;
     end
   end
 
-  // the Pocket's side: answers every request that reaches it
+  // the Pocket's side. Saves: answers every request. Loads: the bridge pushes the state into a
+  // FIFO of 2048 64 bit words (16 KiB) at its own pace, no matter whether anybody reads it.
+  integer q_in = 0, q_out = 0, q_total = 0, overflow = 0, push_gap = 40, load_gen = 0;
+  reg loading = 0, want = 0, asked = 0;
   always @(posedge clk) begin
     apf_ack <= 0;
-    if (apf_req) begin apf_words = apf_words + 1; apf_ack <= 1; apf_dout <= 64'hDEAD_0000_0000_0000 | apf_words; end
+    apf_done <= 0;
+    if (!loading) begin
+      if (apf_req) begin apf_words = apf_words + 1; apf_ack <= 1; apf_dout <= 64'hDEAD_0000_0000_0000 | apf_words; end
+    end else begin
+      if (apf_req) want <= 1;
+      if ((apf_req | want) && q_out < q_in && !apf_ack) begin
+        apf_ack <= 1; apf_dout <= word(load_gen, q_out); q_out = q_out + 1; want <= 0;
+      end
+      // a level, like save_state_controller: until the receiver lets go of busy
+      if (asked && q_out == q_in && q_in == q_total && apf_busy) apf_done <= 1;
+    end
   end
+  task pocket_load(input integer g, input integer n);   // pushes n words of state g, then asks for the load
+    begin
+      load_gen = g; q_in = 0; q_out = 0; q_total = n; asked = 0; loading = 1; overflow = 0;
+      apf_active = 1;
+      fork
+        begin @(posedge clk); #1 apf_load = 1; @(posedge clk); #1 apf_load = 0; end
+        begin
+          while (q_in < n) begin
+            repeat (push_gap) @(posedge clk);
+            if (q_in - q_out >= 2048) overflow = overflow + 1;
+            q_in = q_in + 1;
+          end
+        end
+      join
+      repeat (200) @(posedge clk); asked = 1;
+      while (!apf_done) @(posedge clk);
+      while (apf_busy) @(posedge clk);
+      repeat (20) @(posedge clk); asked = 0; loading = 0; apf_active = 0;
+    end
+  endtask
 
   task check(input reg ok, input [511:0] what);
     begin if (!ok) begin errors = errors + 1; $display("FAIL: %0s", what); end else $display("ok:   %0s", what); end
   endtask
 
-  integer s0, l0, g0, w0;
+  integer s0, l0, g0, w0, e0;
   initial begin
     reset = 1; repeat (10) @(posedge clk); reset = 0;
     // 1. snapshots are taken every 3 frames after the start delay
@@ -143,15 +177,40 @@ module tb;
     repeat (20000 * 4) @(posedge clk);
     check(apf_words - w0 == WORDS, "and runs afterwards");
     apf_active = 0;
-    // 4. a load from the Pocket
-    w0 = apf_words; l0 = loads;
-    apf_active = 1; apf_load = 1; @(posedge clk); #1 apf_load = 0;
-    repeat (20000 * 3) @(posedge clk);
-    check(apf_words - w0 == WORDS && loads == l0 + 1, "Pocket load passes through");
-    apf_active = 0;
-    // 5. the ring wraps over all 64 slots and reset empties it
+    // 4. a load from the Pocket goes through the inbox into the core
+    l0 = loads; e0 = errors;
+    pocket_load(5000, WORDS);
+    repeat (20000 * 2) @(posedge clk);
+    check(overflow == 0 && loads == l0 + 1 && last_loaded == 5000 && errors == e0, "Pocket load reaches the core through PSRAM");
+    check(dut.count <= 1, "and starts a new ring");
+    // 4b. the load arrives while the core is held in reset (cartridge being copied), more data
+    //     than the FIFO holds, at the fastest bridge pace
+    repeat (20000 * 10) @(posedge clk);
+    reset = 1; l0 = loads; push_gap = 20;
+    pocket_load(6000, 3000);
+    check(overflow == 0, "FIFO does not overflow while the core is in reset");
+    check(loads == l0 && dut.in_full, "state waits in PSRAM while the core is in reset");
+    repeat (20000 * 2) @(posedge clk);
+    reset = 0;
+    repeat (20000 * 2) @(posedge clk);
+    check(loads == l0 + 1 && last_loaded == 6000 && errors == e0, "and goes in once the core runs");
+    push_gap = 40;
+    // 4c. a load that comes in during a snapshot cuts the snapshot short
+    repeat (20000 * 10) @(posedge clk);
+    @(posedge dut.active); repeat (300) @(posedge clk);
+    l0 = loads; s0 = dut.count;
+    pocket_load(7000, WORDS);
+    repeat (20000 * 2) @(posedge clk);
+    check(overflow == 0 && last_loaded == 7000 && errors == e0, "load during a snapshot");
+    // 4d. Pocket resets the core before the waiting state went in: it is dropped
+    reset = 1; l0 = loads;
+    pocket_load(8000, WORDS);
+    clear = 1; repeat (10) @(posedge clk); clear = 0; reset = 0;
+    repeat (20000 * 2) @(posedge clk);
+    check(loads == l0 && !dut.in_full, "reset by the Pocket drops a waiting state");
+    // 5. the ring wraps over all 63 slots and reset empties it
     repeat (20000 * 3 * 70) @(posedge clk);
-    check(dut.count == 64, "ring fills to 64 snapshots");
+    check(dut.count == 63, "ring fills to 63 snapshots");
     button = 1; repeat (20000 * 2 * 70) @(posedge clk);
     check(errors == 0 && dut.count == 1, "rewind across both chips and the wrap");
     button = 0; reset = 1; repeat (10) @(posedge clk); reset = 0; repeat (3000) @(posedge clk);
