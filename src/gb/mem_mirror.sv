@@ -43,7 +43,8 @@ module mem_mirror #(
 
     // parameter struct for "open file", read by the Pocket
     input  wire [31:0] bridge_addr,
-    output wire [31:0] bridge_rd_data,
+    input  wire        bridge_rd,
+    output reg  [31:0] bridge_rd_data = 32'd0,
 
     // target commands
     output reg         cmd_open = 0,
@@ -113,7 +114,11 @@ module mem_mirror #(
       for (b = 0; b < 4; b = b + 1)
         word[8*(3-b) +: 8] = path_byte({25'd0, widx[5:0], 2'd0} + b);
   end
-  assign bridge_rd_data = word;
+  // The bridge answers a read with the word latched at the read strobe (as the core's other
+  // registers do). A word chosen from the current address arrives one word early, and the
+  // Pocket then sees the path from its second word on: "malformed path".
+  always @(posedge clk)
+    if (bridge_rd && bridge_addr[31:28] == 4'h6) bridge_rd_data <= word;
 
   assign cmd_id         = SLOT_ID;
   assign cmd_bridgeaddr = is_load ? LOAD_ADDR : DATA_ADDR;

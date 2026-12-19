@@ -1117,6 +1117,7 @@ cart_backup #(.PREFIX(BACKUP_PREFIX), .TIMEOUT_BITS(29)) cart_backup
   .failed         (                            ),
 
   .bridge_addr    ( bridge_addr                ),
+  .bridge_rd      ( bridge_rd                  ),
   .bridge_rd_data ( backup_rd_data             ),
 
   .cmd_open       ( cb_open                    ),
@@ -1165,6 +1166,7 @@ mem_mirror #(.PATH0(MIRROR_PATH0), .PATH1(BACKUP_PREFIX)) mem_mirror
   .diag           ( mirror_diag                ),
 
   .bridge_addr    ( bridge_addr                ),
+  .bridge_rd      ( bridge_rd                  ),
   .bridge_rd_data ( mirror_struct_data         ),
 
   .cmd_open       ( mm_open                    ),
