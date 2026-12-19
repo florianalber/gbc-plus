@@ -1589,6 +1589,7 @@ screen_overlay #(
 ) screen_overlay
 (
   .clk        ( clk_vid       ),
+  .ce         ( 1'b1          ),
   .de         ( video_de_reg  ),
   .vs         ( video_vs_reg  ),
   .load_on    ( load_on_v     ),

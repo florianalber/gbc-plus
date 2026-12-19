@@ -8,7 +8,7 @@ module tb;
   reg load_on = 0, save_phase = 0; reg [2:0] cl = 0, state = 0; reg [7:0] done = 0;
   reg [8*TN-1:0] title;
   wire px, dim; wire [23:0] rgb;
-  screen_overlay #(.TITLE_N(TN), .GBA(GBA)) dut (.clk(clk), .de(de), .vs(vs), .load_on(load_on), .save_phase(save_phase),
+  screen_overlay #(.TITLE_N(TN), .GBA(GBA)) dut (.clk(clk), .ce(1'b1), .de(de), .vs(vs), .load_on(load_on), .save_phase(save_phase),
     .cells_log2(cl), .cells_done(done), .title(title), .state(state), .ovl_px(px), .ovl_rgb(rgb), .ovl_dim(dim));
   // picture: sky gradient top, green bottom
   function [23:0] pic(input integer x, input integer y);

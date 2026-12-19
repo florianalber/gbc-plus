@@ -13,8 +13,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
 // Works on the outgoing video only: it measures the picture (clocks with "de"
-// high per line, lines per frame), so it follows any resolution. One clock with
-// de high is one pixel. All slow inputs (from other clock domains) are sampled
+// high and ce high per line, lines per frame), so it follows any resolution. All slow inputs (from other clock domains) are sampled
 // once per frame; a torn sample shows for one frame at most.
 //
 // The result comes LAT = 3 clocks after the pixel it was computed for, so the
@@ -33,6 +32,7 @@ module screen_overlay #(
     parameter CRED_LEN = CRED_N   // characters of CREDIT that are shown (from the left)
 ) (
     input  wire                   clk,      // video clock
+    input  wire                   ce,       // one pixel per clock with ce high (tie high if every clock is one)
     input  wire                   de,
     input  wire                   vs,       // high once per frame, outside of de
 
@@ -56,7 +56,7 @@ module screen_overlay #(
   reg [7:0]  frame = 0;
   always @(posedge clk) begin
     de_1 <= de;
-    if (de) x <= x + 9'd1;
+    if (de && ce) x <= x + 9'd1;
     if (de_1 && !de) begin
       width <= x;
       x     <= 0;
