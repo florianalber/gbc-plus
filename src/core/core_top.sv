@@ -465,11 +465,17 @@ reg [31:0] run_settings  = 32'h0;
 reg  [1:0] ff_speed_set  = 2'd1; // 0 = 0.5x (slow motion), 1 = 2x, 2 = 3x
 reg        mirror_load_req = 0; // menu "Load Last Memory", until mem_mirror is done with it
 wire       mirror_finished, mirror_on_74;
+wire       lr_both = cont1_key[8] & cont1_key[9];
+reg        lr_prev = 0;
 logic [31:0] int_bridge_read_data;
 
 always_ff @(posedge clk_74a) begin
   reset_timer <= 0; //! Always default this to zero
   if (mirror_finished || !mirror_on_74) mirror_load_req <= 0;
+  // L+R pressed together (outside the menu) does the same as the menu entry. The Pocket's own
+  // quick load cannot help here: after a restart it has no Memory of a cartridge to send.
+  lr_prev <= lr_both;
+  if (lr_both && !lr_prev && !osnotify_inmenu) mirror_load_req <= 1;
 
   if(bridge_wr) begin
     case (bridge_addr)
@@ -748,7 +754,7 @@ save_handler save_handler
     .apf_done   ( apf_ss_done                       ),
     .clear      ( ~reset_n_s                        ),
 
-    .mirror_en      ( mirror_on & inmenu_s          ),
+    .mirror_en      ( mirror_on                     ),
     .mirror_ready   ( mirror_ready                  ),
     .mirror_bytes   ( mirror_bytes                  ),
     .mirror_written ( mirror_written                ),
@@ -1117,6 +1123,7 @@ cart_backup #(.PREFIX(BACKUP_PREFIX), .TIMEOUT_BITS(29)) cart_backup
   .failed         (                            ),
 
   .bridge_addr    ( bridge_addr                ),
+  .bridge_rd      ( bridge_rd                  ),
   .bridge_rd_data ( backup_rd_data             ),
 
   .cmd_open       ( cb_open                    ),
@@ -1161,8 +1168,10 @@ mem_mirror #(.PATH0(MIRROR_PATH0), .PATH1(BACKUP_PREFIX)) mem_mirror
   .finished       ( mirror_finished            ),
   .failed         (                            ),
   .load_sent      ( mirror_load_sent           ),
+  .diag           (                            ),
 
   .bridge_addr    ( bridge_addr                ),
+  .bridge_rd      ( bridge_rd                  ),
   .bridge_rd_data ( mirror_struct_data         ),
 
   .cmd_open       ( mm_open                    ),
