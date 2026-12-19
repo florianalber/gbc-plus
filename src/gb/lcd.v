@@ -3,9 +3,7 @@
 
 // The gameboy lcd runs from a shift register which is filled at 4194304 pixels/sec
 
-module lcd #(
-	parameter FRAME_BLEND = 0   // 1: build the previous-frame buffer for frame blending (GBC core)
-)
+module lcd
 (
 	input        clk_sys,
 	input        ce,
@@ -35,10 +33,6 @@ module lcd #(
 	input        analog_wide,
 
 	input        on,
-
-	// Frame blending (clk_vid domain): show each dot as the mean of this frame
-	// and the previous one. Raw 15-bit colors only, so only used with isGBC.
-	input        blend_en,
 
 	// VGA output
 	input            clk_vid, // 67.108864 MHz
@@ -120,10 +114,7 @@ always @(posedge clk_sys) begin
 	end
 end
 
-// 160 x 144 = 23,040 dots. 24,576 words are twelve 2048 x 5 slices of
-// three M10K each (36), which leaves room for the previous-frame buffer of
-// frame blending. Upstream had 32,768 words for a double buffer it no longer uses.
-(* max_depth = 2048 *) reg [14:0] vbuffer[24576];
+reg [14:0] vbuffer[32768];
 //always @(posedge clk_sys) if(pix_wr) vbuffer[{vbuffer_in_bank, vbuffer_inptr}] <= (on & blank_output) ? blank_data : data;
 always @(posedge clk_sys) if(pix_wr) vbuffer[vbuffer_inptr] <= (on & blank_output) ? blank_data : data;
 
@@ -275,58 +266,10 @@ always @(posedge clk_vid) begin
 		shadow_buf[shptr] <= 2'd0;
 end
 
-// -------------------------------------------------------------------------------
-// -------------------------------- frame blending -------------------------------
-// -------------------------------------------------------------------------------
-// prevbuf holds the frame shown before. It is read at the same address and
-// with the same latency as vbuffer. A dot goes into prevbuf only once the
-// read address has moved past it, so the copy of the previous frame survives
-// until that dot has been shown (vbuffer_outptr stands still in blanking and
-// the same dot is latched several times). blend_run starts storing at a frame
-// boundary; blend_ok follows one frame later, when every dot has been stored.
-reg [14:0] prev_q;
-reg        blend_run = 1'b0, blend_ok = 1'b0;
-reg [14:0] last_addr;
-reg [14:0] last_pix;
-
-function [4:0] mean5;
-	input [4:0] a, b;
-	reg [5:0] sum;
-	begin
-		sum   = a + b + 6'd1;
-		mean5 = sum[5:1];
-	end
-endfunction
-
-generate if (FRAME_BLEND) begin : g_blend
-	(* max_depth = 2048, ramstyle = "no_rw_check" *) reg [14:0] prevbuf[23040];
-	always @(posedge clk_vid) begin
-		prev_q <= prevbuf[vbuffer_outptr];
-		if (ce_pix_n && blend_run && vbuffer_outptr != last_addr && last_addr < 15'd23040)
-			prevbuf[last_addr] <= last_pix;
-	end
-end else begin : g_noblend
-	always @(posedge clk_vid) prev_q <= 15'd0;
-end endgenerate
-
-always @(posedge clk_vid) begin
-	if (ce_pix && h_end && v_cnt == VSTART-1) begin
-		blend_run <= FRAME_BLEND && blend_en;
-		blend_ok  <= FRAME_BLEND && blend_en && blend_run;
-	end
-	if (ce_pix_n) begin
-		last_addr <= vbuffer_outptr;
-		last_pix  <= pixel_reg;
-	end
-end
-
 // Current pixel_reg latched at ce_pix_n so it is ready at ce_pix
 reg [14:0] pixel_out;
 always@(posedge clk_vid) begin
-	if (ce_pix_n) pixel_out <= !blend_ok ? pixel_reg :
-		{mean5(pixel_reg[14:10], prev_q[14:10]),
-		 mean5(pixel_reg[9:5],   prev_q[9:5]),
-		 mean5(pixel_reg[4:0],   prev_q[4:0])};
+	if (ce_pix_n) pixel_out <= pixel_reg;
 end
 
 wire [1:0] pixel = (pixel_out[1:0] ^ {inv,inv}); //invert gb only
