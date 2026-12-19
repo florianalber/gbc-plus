@@ -22,7 +22,7 @@ The menu follows GBA Plus: same names, same order.
 * **Cartridge Mode**: Copy ROM (default) or Direct (repro).
 * **Protect Cartridge Save**: no writes reach the cartridge's save RAM.
 
-Always on, without a setting: Rewind, rumble, and the copy of a cartridge's save to the SD card.
+Always on, without a setting: Rewind, rumble, the copy of a cartridge's save to the SD card, and a quick start: the boot ROM runs silently at full speed behind a black screen, so the game appears after about half a second instead of after the logo. It still sets the colours for Game Boy games on the GBC.
 
 Buttons: Y = Fast Forward, X = Rewind, as in GBA Plus.
 

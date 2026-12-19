@@ -1312,6 +1312,13 @@ always_comb begin
   end                   
 end
 
+// Boot ROM: it runs as before (header check, and on the GBC the colour palette for a
+// Game Boy game), but as fast as the core can go, silent and behind a black picture.
+// The game appears about 0.5 s after the start instead of after the logo.
+wire boot_rom_on;
+reg  boot_fast = 0;
+always_ff @(posedge clk_sys) boot_fast <= boot_rom_on & loading_done & ~reset;
+
 // the gameboy itself
 gb gb
 (
@@ -1345,6 +1352,7 @@ gb gb
 
   .boot_gba_en            ( gba_en                  ),
   .fast_boot_en           ( 0                       ),
+  .boot_rom_on            ( boot_rom_on             ),
 
   .cgb_boot_download      ( cgb_boot_download       ),
   .dmg_boot_download      ( dmg_boot_download       ),
@@ -1407,8 +1415,8 @@ gb gb
 
 wire [15:0] audio_l, audio_r;
 
-assign audio_l = (fast_forward && ~ff_snd_en) ? 16'd0 : GB_AUDIO_L;
-assign audio_r = (fast_forward && ~ff_snd_en) ? 16'd0 : GB_AUDIO_R;
+assign audio_l = ((fast_forward && ~ff_snd_en) || boot_fast) ? 16'd0 : GB_AUDIO_L;
+assign audio_r = ((fast_forward && ~ff_snd_en) || boot_fast) ? 16'd0 : GB_AUDIO_R;
 
 audio_mixer #(
   .DW     ( 16  ),
@@ -1559,6 +1567,8 @@ wire de = ~(h_blank || v_blank);
 // physical cartridge: black picture with a progress bar until the game starts
 wire load_on_v, load_bar_px;
 synch_3 s15 (cart_physical_mode & (~cart_dumped | backup_req), load_on_v, clk_vid);
+wire boot_v;
+synch_3 s16 (boot_fast, boot_v, clk_vid);
 
 load_bar load_bar
 (
@@ -1625,6 +1635,8 @@ always_comb begin
   end else begin
     if (load_on_v) begin
       video_rgb = load_bar_px ? 24'hFFFFFF : 24'h0;
+    end else if (boot_v) begin
+      video_rgb = 24'h0;                 // boot ROM: black instead of the sped-up logo
     end else if (bw_en) begin
       video_rgb = {lum, lum, lum};
     end else begin
@@ -1648,8 +1660,9 @@ speedcontrol speedcontrol
 (
   .clk_sys     ( clk_sys              ),
   .pause       ( paused               ),
-  .speedup     ( fast_forward         ),
-  .speedsel    ( ff_speed             ),
+  .speedup     ( fast_forward | boot_fast ),
+  .speedsel    ( boot_fast ? 2'b00 : ff_speed ),
+  .nolimit     ( boot_fast            ),
   .cart_act    ( cart_act             ),
   .slow_act    ( cart_access          ),
   .DMA_on      ( DMA_on               ),
