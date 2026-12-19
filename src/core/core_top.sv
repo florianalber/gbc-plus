@@ -543,7 +543,7 @@ synch_3               s12 (ioctl_download,        ioctl_download_s,   clk_sys);
 
 logic sgb_en, rumble_en, originalcolors, ff_snd_en, ff_en, sgb_border_en, gba_en, audio_no_pops;
 logic [1:0] ff_speed;
-logic ff_toggle, cart_protect, rewind_en, cart_backup_en, cart_direct_en;
+logic ff_toggle, cart_protect, rewind_en, cart_backup_en, cart_direct_en, frame_blend;
 logic cart_direct = 0;   // this Play Cartridge session runs on the live bus, latched at its start
 logic [1:0] tint;
 
@@ -569,11 +569,12 @@ always_comb begin
   rewind_en      = 1'b1;
   cart_backup_en = 1'b1;
   cart_protect   = run_settings_s[11];  // physical cartridge: no writes to its save RAM
+  frame_blend    = run_settings_s[15];  // menu: Frame Blending (GBC core only)
 `ifdef link2p
   sgb_en         = 0;
   rewind_en      = 0;
   cart_backup_en = 0;                   // 0x3xxxxxxx belongs to the second save file here
-  pip_en         = run_settings_s[15];  // small picture of the other Game Boy
+  pip_en         = run_settings_s[16];  // small picture of the other Game Boy
 `endif
 end
 
@@ -1545,6 +1546,10 @@ audio_mixer #(
   .audio_dac    ( audio_dac   )
 );
 
+// Frame blending runs in the lcd's video clock (clk_ram)
+wire frame_blend_vid;
+synch_3 s_blend (run_settings[15], frame_blend_vid, clk_ram);
+
 // the lcd to vga converter
 wire ce_pix;
 wire [8:0] h_cnt, v_cnt;
@@ -1569,14 +1574,19 @@ link_pip link_pip
   .wdata      ( pip_wdata                            )
 );
 
-lcd #(.PIP(1)) lcd
+lcd #(
+  .PIP            ( 1 ),
+  .FRAME_BLEND    ( 0 )   // no room for a second frame buffer next to two Game Boys
+) lcd
 (
   .pip_en         ( pip_en                  ),
   .pip_wr         ( pip_wr                  ),
   .pip_waddr      ( pip_waddr               ),
   .pip_wdata      ( pip_wdata               ),
 `else
-lcd lcd
+lcd #(
+  .FRAME_BLEND    ( `isgbc )
+) lcd
 (
   .pip_en         ( 1'b0                    ),
   .pip_wr         ( 1'b0                    ),
@@ -1599,6 +1609,7 @@ lcd lcd
   .tint           ( |tint & ~bw_en          ),
   .inv            ( 0                       ),
   .originalcolors ( originalcolors          ),
+  .blend_en       ( frame_blend_vid         ),
   .analog_wide    ( 0                       ),
 
   // Palettes

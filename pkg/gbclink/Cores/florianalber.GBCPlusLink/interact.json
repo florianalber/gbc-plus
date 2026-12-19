@@ -80,9 +80,9 @@
         "enabled": true,
         "persist": true,
         "address": "0xF2000000",
-        "mask": "0xFFFF7FFF",
-        "defaultval": "0x00008000",
-        "value": "0x00008000"
+        "mask": "0xFFFEFFFF",
+        "defaultval": "0x00010000",
+        "value": "0x00010000"
       },
       {
         "name": "Enable GBA",
