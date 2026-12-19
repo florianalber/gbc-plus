@@ -529,7 +529,7 @@ synch_3               s12 (ioctl_download,        ioctl_download_s,   clk_sys);
 
 logic sgb_en, rumble_en, originalcolors, ff_snd_en, ff_en, sgb_border_en, gba_en, audio_no_pops;
 logic [1:0] ff_speed;
-logic ff_toggle, cart_protect, rewind_en, cart_backup_en, cart_direct_en;
+logic ff_toggle, cart_protect, rewind_en, cart_backup_en, cart_direct_en, frame_blend;
 logic cart_direct = 0;   // this Play Cartridge session runs on the live bus, latched at its start
 logic [1:0] tint;
 
@@ -555,6 +555,7 @@ always_comb begin
   rewind_en      = 1'b1;
   cart_backup_en = 1'b1;
   cart_protect   = run_settings_s[11];  // physical cartridge: no writes to its save RAM
+  frame_blend    = run_settings_s[15];  // menu: Frame Blending (GBC core only)
 end
 
 mf_pllbase mp1
@@ -1437,12 +1438,18 @@ audio_mixer #(
   .audio_dac    ( audio_dac   )
 );
 
+// Frame blending runs in the lcd's video clock (clk_ram)
+wire frame_blend_vid;
+synch_3 s_blend (run_settings[15], frame_blend_vid, clk_ram);
+
 // the lcd to vga converter
 wire ce_pix;
 wire [8:0] h_cnt, v_cnt;
 wire h_end;
 
-lcd lcd
+lcd #(
+  .FRAME_BLEND    ( `isgbc )
+) lcd
 (
   // serial interface
   .clk_sys        ( clk_sys                 ),
@@ -1460,6 +1467,7 @@ lcd lcd
   .tint           ( |tint & ~bw_en          ),
   .inv            ( 0                       ),
   .originalcolors ( originalcolors          ),
+  .blend_en       ( frame_blend_vid         ),
   .analog_wide    ( 0                       ),
 
   // Palettes
