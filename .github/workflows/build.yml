@@ -35,6 +35,8 @@ jobs:
         run: tests/cart/run.sh
       - name: "Link variant: second ROM and serial ports"
         run: tests/link/run.sh
+      - name: Loading screen and indicator
+        run: tests/overlay/run.sh
       - name: Frame blending
         run: tests/video/run.sh
 
