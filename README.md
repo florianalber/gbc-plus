@@ -27,6 +27,11 @@ Always on, without a setting: Rewind, rumble, the copy of a cartridge's save to 
 
 Buttons: Y = Fast Forward, X = Rewind, as in GBA Plus.
 
+While Fast Forward, slow motion or rewind is on, a small icon shows in the top right corner:
+two arrows for 2x, three for 3x, a hollow one for 0.5x, orange arrows back for rewind.
+With Play Cartridge, a loading screen shows the game's title and one block per piece of the ROM,
+lit as it is read; the blocks dim while the save goes to the SD card.
+
 ## Features
 
 ### Supported

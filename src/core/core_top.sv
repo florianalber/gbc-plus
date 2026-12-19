@@ -1572,19 +1572,55 @@ reg de_prev;
 
 wire de = ~(h_blank || v_blank);
 
-// physical cartridge: black picture with a progress bar until the game starts
-wire load_on_v, load_bar_px;
-synch_3 s15 (cart_physical_mode & (~cart_dumped | backup_req), load_on_v, clk_vid);
-wire boot_v;
-synch_3 s16 (boot_fast, boot_v, clk_vid);
+// Pictures the core draws itself (screen_overlay.sv): the loading screen while a physical
+// cartridge is copied and its save written to the SD card, and the Fast Forward / rewind icon.
+// The grid has at most 128 blocks; a block is one 16 KiB bank, or 2 or 4 of them above 2 MiB.
+logic [3:0] rom_log2;
+logic [2:0] cells_log2;
+logic [7:0] cells_done;
+logic [2:0] ind_state;
+always_ff @(posedge clk_sys) begin
+  rom_log2 <= dump_banks[9] ? 4'd9 : dump_banks[8] ? 4'd8 : dump_banks[7] ? 4'd7 : dump_banks[6] ? 4'd6 :
+              dump_banks[5] ? 4'd5 : dump_banks[4] ? 4'd4 : dump_banks[3] ? 4'd3 : dump_banks[2] ? 4'd2 :
+              dump_banks[1] ? 4'd1 : 4'd0;
+  cells_log2 <= rom_log2 > 4'd7 ? 3'd7 : rom_log2[2:0];
+  cells_done <= cart_dumped ? 8'd255 : 8'(dump_bank >> (rom_log2 > 4'd7 ? rom_log2 - 4'd7 : 4'd0));
+  ind_state  <= rewinding    ? 3'd4 :
+                ~fast_forward ? 3'd0 :
+                ff_speed_set_s == 2'd0 ? 3'd3 : ff_speed_set_s == 2'd2 ? 3'd2 : 3'd1;
+end
 
-load_bar load_bar
+wire boot_v;
+synch_3 s18 (boot_fast, boot_v, clk_vid);
+
+wire load_on_v, save_phase_v;
+synch_3 s15 (cart_physical_mode & (~cart_dumped | backup_req), load_on_v, clk_vid);
+synch_3 s17 (cart_physical_mode & cart_dumped & backup_req, save_phase_v, clk_vid);
+
+wire        ovl_px, ovl_dim;
+wire [23:0] ovl_rgb;
+screen_overlay #(
+  .TITLE_N  ( 11 ),
+  .GBA      ( 0 ),
+  .CRED_N   ( 25 ),
+  .CREDIT   ( `isgbc ? "GBC-PLUS BY FLORIAN ALBER" : "GB-PLUS BY FLORIAN ALBER " ),
+  .CRED_LEN ( `isgbc ? 25 : 24 )
+) screen_overlay
 (
-  .clk  ( clk_vid       ),
-  .de   ( video_de_reg  ),
-  .vs   ( video_vs_reg  ),
-  .frac ( dump_frac     ),
-  .bar  ( load_bar_px   )
+  .clk        ( clk_vid       ),
+  .ce         ( 1'b1          ),
+  .de         ( video_de_reg  ),
+  .vs         ( video_vs_reg  ),
+  .load_on    ( load_on_v     ),
+  .save_phase ( save_phase_v  ),
+  .load_err   ( 2'd0          ),
+  .cells_log2 ( cells_log2    ),
+  .cells_done ( cells_done    ),
+  .title      ( cart_title    ),
+  .state      ( ind_state     ),
+  .ovl_px     ( ovl_px        ),
+  .ovl_rgb    ( ovl_rgb       ),
+  .ovl_dim    ( ovl_dim       )
 );
 
 always_ff @(posedge clk_vid) begin
@@ -1642,13 +1678,16 @@ always_comb begin
     end
   end else begin
     if (load_on_v) begin
-      video_rgb = load_bar_px ? 24'hFFFFFF : 24'h0;
+      video_rgb = ovl_px ? ovl_rgb : 24'h0;
     end else if (boot_v) begin
       video_rgb = 24'h0;                 // boot ROM: black instead of the sped-up logo
-    end else if (bw_en) begin
-      video_rgb = {lum, lum, lum};
     end else begin
-      video_rgb = video_rgb_reg;
+      video_rgb = bw_en ? {lum, lum, lum} : video_rgb_reg;
+      if (ovl_dim)   // outline of the icon: 3/8 of the picture
+        video_rgb = {2'b0, video_rgb[23:18], 2'b0, video_rgb[15:10], 2'b0, video_rgb[7:2]}
+                  + {3'b0, video_rgb[23:19], 3'b0, video_rgb[15:11], 3'b0, video_rgb[7:3]};
+      if (ovl_px)    // the icon itself
+        video_rgb = ovl_rgb;
     end
   end
 end

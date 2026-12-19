@@ -32,6 +32,8 @@ jobs:
         run: tests/rewind/run.sh
       - name: Cartridge bus master
         run: tests/cart/run.sh
+      - name: Loading screen and indicator
+        run: tests/overlay/run.sh
       - name: Frame blending
         run: tests/video/run.sh
 
