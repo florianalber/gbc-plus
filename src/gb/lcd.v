@@ -3,8 +3,15 @@
 
 // The gameboy lcd runs from a shift register which is filled at 4194304 pixels/sec
 
-module lcd
-(
+module lcd #(
+	parameter PIP = 0   // 1: a second, small picture (80x72) can be shown in the top right corner
+) (
+	// the small picture: its pixels come in at clk_sys, already scaled down
+	input        pip_en,
+	input        pip_wr,
+	input [12:0] pip_waddr,
+	input [14:0] pip_wdata,
+
 	input        clk_sys,
 	input        ce,
 	input        lcd_clkena,
@@ -249,6 +256,43 @@ end
 // ------------------------------- pixel generator -------------------------------
 // -------------------------------------------------------------------------------
 reg [14:0] pixel_reg;
+
+// Small picture: 80x72 at x 78..157, y 2..73 of the big one, with a dark frame of one pixel.
+// out_x/out_y follow vbuffer_outptr, so the small picture's pixel leaves its RAM in the same
+// clock as the big picture's pixel it replaces.
+reg [7:0] out_x, out_y;
+reg       pip_sel, pip_frame;
+wire [14:0] pip_q;
+always @(posedge clk_vid) begin
+	if (ce_pix) begin
+		if (h_end && v_cnt == VSTART-1) begin
+			out_x <= 0;
+			out_y <= 0;
+		end else if (~gb_hb & ~gb_vb) begin
+			out_x <= out_x + 1'd1;
+			if (out_x == 8'd159) begin
+				out_x <= 0;
+				out_y <= out_y + 1'd1;
+			end
+		end
+	end
+	pip_frame <= (out_x >= 8'd77) && (out_x <= 8'd158) && (out_y >= 8'd1) && (out_y <= 8'd74);
+	pip_sel   <= (out_x >= 8'd78) && (out_x <= 8'd157) && (out_y >= 8'd2) && (out_y <= 8'd73);
+end
+
+generate if (PIP) begin : pip
+	reg [14:0] pipbuf[5760];
+	reg [14:0] q;
+	wire [7:0] px = out_x - 8'd78;
+	wire [7:0] py = out_y - 8'd2;
+	wire [12:0] raddr = {py[6:0], 6'd0} + {py[6:0], 4'd0} + px[6:0];   // py*80 + px
+	always @(posedge clk_sys) if (pip_wr) pipbuf[pip_waddr] <= pip_wdata;
+	always @(posedge clk_vid) q <= pipbuf[raddr];
+	assign pip_q = q;
+end else begin : nopip
+	assign pip_q = 15'd0;
+end endgenerate
+
 reg [7:0] shptr = 0;
 //always @(posedge clk_vid) pixel_reg <= vbuffer[{vbuffer_out_bank, vbuffer_outptr}];
 always @(posedge clk_vid) pixel_reg <= vbuffer[vbuffer_outptr];
@@ -269,7 +313,7 @@ end
 // Current pixel_reg latched at ce_pix_n so it is ready at ce_pix
 reg [14:0] pixel_out;
 always@(posedge clk_vid) begin
-	if (ce_pix_n) pixel_out <= pixel_reg;
+	if (ce_pix_n) pixel_out <= (PIP != 0 && pip_en && pip_frame) ? (pip_sel ? pip_q : 15'd0) : pixel_reg;
 end
 
 wire [1:0] pixel = (pixel_out[1:0] ^ {inv,inv}); //invert gb only

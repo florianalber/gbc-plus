@@ -1,4 +1,7 @@
-module save_handler (
+module save_handler #(
+  parameter ADDR_MASK  = 4'h2,  // upper four bits of the slot's bridge address
+  parameter SLOT_INDEX = 1      // index (not id) of the save slot in data.json
+) (
   input logic          clk_74a,
   input logic          clk_sys,
   input logic          reset,
@@ -38,7 +41,7 @@ module save_handler (
   assign loaded_save_size = 0;
 
   data_unloader #(
-    .ADDRESS_MASK_UPPER_4 (4'h2),
+    .ADDRESS_MASK_UPPER_4 (ADDR_MASK),
     .ADDRESS_SIZE         (18),
     .READ_MEM_CLOCK_DELAY (15),
     .INPUT_WORD_SIZE      (2)
@@ -57,7 +60,7 @@ module save_handler (
   );
 
   data_loader #(
-    .ADDRESS_MASK_UPPER_4       (4'h2),
+    .ADDRESS_MASK_UPPER_4       (ADDR_MASK),
     .ADDRESS_SIZE               (18),
     .WRITE_MEM_CLOCK_DELAY      (15),
     .WRITE_MEM_EN_CYCLE_LENGTH  (3),
@@ -96,8 +99,8 @@ module save_handler (
       datatable_data <= 0;
       datatable_wren <= 0;
     end else begin
-      // Data slot index 1, not id 1
-      datatable_addr <= 1 * 2 + 1;
+      // Data slot index, not id
+      datatable_addr <= SLOT_INDEX * 2 + 1;
       // Write sram size
       datatable_wren <= 1;
 

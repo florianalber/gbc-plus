@@ -16,7 +16,8 @@ entity speedcontrol is
       refresh     : out    std_logic := '0';
       ff_on       : out    std_logic := '0';
       slow_act    : in     std_logic := '0'; -- this access goes to a physical cartridge: give it time
-      nolimit     : in     std_logic := '0'  -- fast forward runs as fast as it can (boot ROM), speedsel ignored
+      nolimit     : in     std_logic := '0'; -- fast forward runs as fast as it can (boot ROM), speedsel ignored
+      hold        : in     std_logic := '0'  -- fast forward: no step while this is high (a slower memory is still reading)
    );
 end entity;
 
@@ -150,6 +151,8 @@ begin
                   refresh    <= '1';
                   state      <= RAMACCESS;
                   sdram_busy <= 1;
+               elsif (hold = '1') then
+                  null;
                elsif (ff_limit = '0' or ff_credit >= ff_cost) then
                   clkdiv(0) <= not clkdiv(0);
                   if (clkdiv(0) = '0') then
