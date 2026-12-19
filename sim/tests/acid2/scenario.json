@@ -1,0 +1,20 @@
+{
+  "description": "The Game Boy Color core starts cgb-acid2 (Matt Currie, MIT licence), a test picture for the pixel pipeline. The picture must be the known good one, at the LCD and at the Pocket's video pins.",
+  "variant": "gbc",
+  "fetch": {
+    "cgb-acid2.gbc": {
+      "url": "https://github.com/mattcurrie/cgb-acid2/releases/download/v1.1/cgb-acid2.gbc",
+      "sha256": "197fb0bcec544f0400527fc707e0a94f55435974986e6986b424ace5de81720e"
+    }
+  },
+  "slots": {
+    "Cartridge": "cgb-acid2.gbc"
+  },
+  "steps": [
+    ["wait", 45],
+    ["shot", "face"]
+  ],
+  "expect": {
+    "shots": ["face", "face_gb1"]
+  }
+}
