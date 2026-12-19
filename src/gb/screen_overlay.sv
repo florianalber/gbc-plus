@@ -119,7 +119,7 @@ module screen_overlay #(
     d_o  <= 4'(pct % 7'd10);
     slen <= f_save ? 3'd0 : pct >= 7'd100 ? 3'd4 : pct >= 7'd10 ? 3'd3 : 3'd2;
     ox   <= (width - 9'(CW)) >> 1;
-    oy   <= (height >> 1) - 9'(CH / 2) - 9'd10;
+    oy   <= (height >> 1) - 9'(CH / 2) - (TEXT != 0 ? 9'd10 : 9'd0);
     ty0  <= (height >> 1) - 9'(CH / 2) - 9'd10 + 9'(CH) + 9'd9;
     tx0  <= (width - 9'd1) / 2 - f_tlen * 3 + 9'd1;        // (width - (6 * len - 1)) / 2
     sy0  <= (height >> 1) - 9'(CH / 2) - 9'd10 + 9'(CH) + 9'd20;
