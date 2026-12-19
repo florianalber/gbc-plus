@@ -529,7 +529,7 @@ synch_3               s12 (ioctl_download,        ioctl_download_s,   clk_sys);
 
 logic sgb_en, rumble_en, originalcolors, ff_snd_en, ff_en, sgb_border_en, gba_en, audio_no_pops;
 logic [1:0] ff_speed;
-logic ff_toggle, cart_protect, rewind_en, cart_backup_en, cart_direct_en;
+logic ff_toggle, cart_protect, rewind_en, cart_backup_en, cart_direct_en, frame_blend;
 logic cart_direct = 0;   // this Play Cartridge session runs on the live bus, latched at its start
 logic [1:0] tint;
 
@@ -555,6 +555,7 @@ always_comb begin
   rewind_en      = 1'b1;
   cart_backup_en = 1'b1;
   cart_protect   = run_settings_s[11];  // physical cartridge: no writes to its save RAM
+  frame_blend    = run_settings_s[15];  // menu: Frame Blending (GBC core only)
 end
 
 mf_pllbase mp1
@@ -1312,6 +1313,13 @@ always_comb begin
   end                   
 end
 
+// Boot ROM: it runs as before (header check, and on the GBC the colour palette for a
+// Game Boy game), but as fast as the core can go, silent and behind a black picture.
+// The game appears about 0.5 s after the start instead of after the logo.
+wire boot_rom_on;
+reg  boot_fast = 0;
+always_ff @(posedge clk_sys) boot_fast <= boot_rom_on & loading_done & ~reset;
+
 // the gameboy itself
 gb gb
 (
@@ -1345,6 +1353,7 @@ gb gb
 
   .boot_gba_en            ( gba_en                  ),
   .fast_boot_en           ( 0                       ),
+  .boot_rom_on            ( boot_rom_on             ),
 
   .cgb_boot_download      ( cgb_boot_download       ),
   .dmg_boot_download      ( dmg_boot_download       ),
@@ -1407,8 +1416,8 @@ gb gb
 
 wire [15:0] audio_l, audio_r;
 
-assign audio_l = (fast_forward && ~ff_snd_en) ? 16'd0 : GB_AUDIO_L;
-assign audio_r = (fast_forward && ~ff_snd_en) ? 16'd0 : GB_AUDIO_R;
+assign audio_l = ((fast_forward && ~ff_snd_en) || boot_fast) ? 16'd0 : GB_AUDIO_L;
+assign audio_r = ((fast_forward && ~ff_snd_en) || boot_fast) ? 16'd0 : GB_AUDIO_R;
 
 audio_mixer #(
   .DW     ( 16  ),
@@ -1429,12 +1438,18 @@ audio_mixer #(
   .audio_dac    ( audio_dac   )
 );
 
+// Frame blending runs in the lcd's video clock (clk_ram)
+wire frame_blend_vid;
+synch_3 s_blend (run_settings[15], frame_blend_vid, clk_ram);
+
 // the lcd to vga converter
 wire ce_pix;
 wire [8:0] h_cnt, v_cnt;
 wire h_end;
 
-lcd lcd
+lcd #(
+  .FRAME_BLEND    ( `isgbc )
+) lcd
 (
   // serial interface
   .clk_sys        ( clk_sys                 ),
@@ -1452,6 +1467,7 @@ lcd lcd
   .tint           ( |tint & ~bw_en          ),
   .inv            ( 0                       ),
   .originalcolors ( originalcolors          ),
+  .blend_en       ( frame_blend_vid         ),
   .analog_wide    ( 0                       ),
 
   // Palettes
@@ -1574,9 +1590,12 @@ always_ff @(posedge clk_sys) begin
                 ff_speed_set_s == 2'd0 ? 3'd3 : ff_speed_set_s == 2'd2 ? 3'd2 : 3'd1;
 end
 
+wire boot_v;
+synch_3 s18 (boot_fast, boot_v, clk_vid);
+
 wire load_on_v, save_phase_v;
 synch_3 s15 (cart_physical_mode & (~cart_dumped | backup_req), load_on_v, clk_vid);
-synch_3 s16 (cart_physical_mode & cart_dumped & backup_req, save_phase_v, clk_vid);
+synch_3 s17 (cart_physical_mode & cart_dumped & backup_req, save_phase_v, clk_vid);
 
 wire        ovl_px, ovl_dim;
 wire [23:0] ovl_rgb;
@@ -1658,15 +1677,17 @@ always_comb begin
       video_rgb[2:0]   = 0;
     end
   end else begin
-    if (ovl_px) begin
-      video_rgb = ovl_rgb;
-    end else if (load_on_v) begin
-      video_rgb = 24'h0;
+    if (load_on_v) begin
+      video_rgb = ovl_px ? ovl_rgb : 24'h0;
+    end else if (boot_v) begin
+      video_rgb = 24'h0;                 // boot ROM: black instead of the sped-up logo
     end else begin
       video_rgb = bw_en ? {lum, lum, lum} : video_rgb_reg;
       if (ovl_dim)   // outline of the icon: 3/8 of the picture
         video_rgb = {2'b0, video_rgb[23:18], 2'b0, video_rgb[15:10], 2'b0, video_rgb[7:2]}
                   + {3'b0, video_rgb[23:19], 3'b0, video_rgb[15:11], 3'b0, video_rgb[7:3]};
+      if (ovl_px)    // the icon itself
+        video_rgb = ovl_rgb;
     end
   end
 end
@@ -1686,8 +1707,9 @@ speedcontrol speedcontrol
 (
   .clk_sys     ( clk_sys              ),
   .pause       ( paused               ),
-  .speedup     ( fast_forward         ),
-  .speedsel    ( ff_speed             ),
+  .speedup     ( fast_forward | boot_fast ),
+  .speedsel    ( boot_fast ? 2'b00 : ff_speed ),
+  .nolimit     ( boot_fast            ),
   .cart_act    ( cart_act             ),
   .slow_act    ( cart_access          ),
   .DMA_on      ( DMA_on               ),
