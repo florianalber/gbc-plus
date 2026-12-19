@@ -1580,6 +1580,9 @@ always_ff @(posedge clk_sys)
                ~fast_forward ? 3'd0 :
                ff_speed_set_s == 2'd0 ? 3'd3 : ff_speed_set_s == 2'd2 ? 3'd2 : 3'd1;
 
+wire boot_v;
+synch_3 s18 (boot_fast, boot_v, clk_vid);
+
 wire load_on_v, save_phase_v;
 synch_3 s15 (cart_physical_mode & (~cart_dumped | backup_req), load_on_v, clk_vid);
 synch_3 s17 (cart_physical_mode & cart_dumped & backup_req, save_phase_v, clk_vid);
