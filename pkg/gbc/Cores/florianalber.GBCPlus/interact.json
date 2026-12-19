@@ -74,26 +74,6 @@
         ]
       },
       {
-        "name": "Frame Blending",
-        "id": 1013,
-        "type": "list",
-        "enabled": true,
-        "address": "0xF2000000",
-        "persist": true,
-        "defaultval": 0,
-        "mask": "0xFFFF7FFF",
-        "options": [
-          {
-            "name": "Off",
-            "value": "0x0"
-          },
-          {
-            "name": "On",
-            "value": "0x8000"
-          }
-        ]
-      },
-      {
         "name": "Enable GBA",
         "id": 1000,
         "type": "check",
