@@ -1594,6 +1594,7 @@ screen_overlay #(
   .vs         ( video_vs_reg  ),
   .load_on    ( load_on_v     ),
   .save_phase ( save_phase_v  ),
+  .load_err   ( 2'd0          ),
   .cells_log2 ( cells_log2    ),
   .cells_done ( cells_done    ),
   .title      ( cart_title    ),
