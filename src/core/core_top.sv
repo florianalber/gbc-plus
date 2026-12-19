@@ -1739,6 +1739,10 @@ wire [23:0] dg_col = (dg_cell == 5'd15 || dg_cell == 5'd19) ? 24'hFFFFFF :
                      (dg_cell == 5'd13) ? 24'hFFD000 :
                      ((dg_cell >= 5'd2 && dg_cell <= 5'd4) || (dg_cell >= 5'd6 && dg_cell <= 5'd8) ||
                       (dg_cell >= 5'd10 && dg_cell <= 5'd12)) ? 24'hFF2020 : 24'h20E020;
+// registered: the bar sits one pixel to the right, the video path stays as short as before
+reg        dg_area_r = 0;
+reg [23:0] dg_col_r  = 0;
+always_ff @(posedge clk_vid) begin dg_area_r <= dg_area; dg_col_r <= dg_col; end
 
 always_ff @(posedge clk_vid) begin
   video_hs_reg  <= 0;
@@ -1748,7 +1752,7 @@ always_ff @(posedge clk_vid) begin
   if (de) begin
     video_de_reg  <= 1;
 
-    video_rgb_reg <= dg_area ? dg_col : video_rgb_gb;
+    video_rgb_reg <= dg_area_r ? dg_col_r : video_rgb_gb;
   end else if (de_prev && ~de) begin
     video_rgb_reg <= 24'h0;
   end
