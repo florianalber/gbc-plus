@@ -122,7 +122,9 @@ module mem_mirror #(
 
   assign cmd_id         = SLOT_ID;
   assign cmd_bridgeaddr = is_load ? LOAD_ADDR : DATA_ADDR;
-  assign cmd_length     = {13'd0, is_load ? load_bytes : save_bytes};
+  // a load reads the whole file: 0xFFFFFFFF asks the Pocket for the largest legal length. An exact
+  // length that is longer than the file is refused ("error or out of range").
+  assign cmd_length     = is_load ? 32'hFFFFFFFF : {13'd0, save_bytes};
 
   localparam [2:0] IDLE = 0, OPEN = 1, OPEN_WAIT = 2, XFER = 3, XFER_WAIT = 4, DONE = 5;
   reg [2:0] state = IDLE;

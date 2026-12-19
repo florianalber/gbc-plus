@@ -101,7 +101,7 @@ module tb;
     rdw(32'h60000100); check(rd === 32'd0, "load: no create, no resize");
     wait (finished); @(posedge clk);
     check(opens == 1 && reads == 1 && !failed && sent == 1, "load: open, one read, data sent");
-    check(id === 16'd21 && baddr === 32'h40000000 && len === 32'd82736, "load: read parameters");
+    check(id === 16'd21 && baddr === 32'h40000000 && len === 32'hFFFFFFFF, "load: read parameters");
     stop;
 
     // load, no file anywhere: nothing is read
