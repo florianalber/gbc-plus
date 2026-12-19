@@ -82,6 +82,7 @@ jobs:
           section "critical warnings"; grep -a '^Critical Warning' compile.log | cut -c1-300 | sort | uniq -c | sort -rn | head -30 || true
           section "fitter summary";  cat $o/ap_core.fit.summary 2> /dev/null | head -40 || true
           section "sta summary";     cat $o/ap_core.sta.summary 2> /dev/null | head -150 || true
+          section "failing slack";   grep -B2 -E '^Slack *: *-' $o/ap_core.sta.summary 2> /dev/null || true
           section "tail of the log"; tail -25 compile.log 2> /dev/null || true
           grep -q 'rc=0' build.rc
       - name: Timing
