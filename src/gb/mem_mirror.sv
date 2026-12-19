@@ -36,10 +36,15 @@ module mem_mirror #(
     output reg         finished = 0,  // stays high until save and load are low
     output reg         failed = 0,
     output reg         load_sent = 0, // a load's data went to the savestate address (pulse)
+    // what the last attempt did, for a test build: [0] save, [1] load, [4:2] result of the first
+    // open, [5] second folder tried, [8:6] its result, [9] write/read asked, [12:10] its result,
+    // [13] no answer, [14] done
+    output reg  [14:0] diag = 0,
 
     // parameter struct for "open file", read by the Pocket
     input  wire [31:0] bridge_addr,
-    output wire [31:0] bridge_rd_data,
+    input  wire        bridge_rd,
+    output reg  [31:0] bridge_rd_data = 32'd0,
 
     // target commands
     output reg         cmd_open = 0,
@@ -109,11 +114,17 @@ module mem_mirror #(
       for (b = 0; b < 4; b = b + 1)
         word[8*(3-b) +: 8] = path_byte({25'd0, widx[5:0], 2'd0} + b);
   end
-  assign bridge_rd_data = word;
+  // The bridge answers a read with the word latched at the read strobe (as the core's other
+  // registers do). A word chosen from the current address arrives one word early, and the
+  // Pocket then sees the path from its second word on: "malformed path".
+  always @(posedge clk)
+    if (bridge_rd && bridge_addr[31:28] == 4'h6) bridge_rd_data <= word;
 
   assign cmd_id         = SLOT_ID;
   assign cmd_bridgeaddr = is_load ? LOAD_ADDR : DATA_ADDR;
-  assign cmd_length     = {13'd0, is_load ? load_bytes : save_bytes};
+  // a load reads the whole file: 0xFFFFFFFF asks the Pocket for the largest legal length. An exact
+  // length that is longer than the file is refused ("error or out of range").
+  assign cmd_length     = is_load ? 32'hFFFFFFFF : {13'd0, save_bytes};
 
   localparam [2:0] IDLE = 0, OPEN = 1, OPEN_WAIT = 2, XFER = 3, XFER_WAIT = 4, DONE = 5;
   reg [2:0] state = IDLE;
@@ -139,20 +150,22 @@ module mem_mirror #(
         timer <= 0;
         path  <= 0;
         if (!finished) begin
-          if (save_2)      begin is_load <= 0; state <= OPEN; end
-          else if (load_2) begin is_load <= 1; state <= OPEN; end
+          if (save_2)      begin is_load <= 0; state <= OPEN; diag <= 15'd1; end
+          else if (load_2) begin is_load <= 1; state <= OPEN; diag <= 15'd2; end
         end
       end
       OPEN: begin cmd_open <= 1; settle <= 0; state <= OPEN_WAIT; end
       OPEN_WAIT: begin
         cmd_open <= ~&settle;   // hold the request until the bridge has seen its edge
         if (done_now) begin
+          if (!path) diag[4:2] <= cmd_err; else begin diag[5] <= 1; diag[8:6] <= cmd_err; end
           if (cmd_err <= 3'd1) state <= XFER;       // 0 opened, 1 created
           else if (!path) begin path <= 1; state <= OPEN; end
           else begin failed <= 1; state <= DONE; end
         end
       end
       XFER: begin
+        diag[9]   <= 1;
         cmd_write <= ~is_load;
         cmd_read  <= is_load;
         settle    <= 0;
@@ -162,6 +175,7 @@ module mem_mirror #(
         cmd_write <= ~is_load & ~&settle;
         cmd_read  <= is_load & ~&settle;
         if (done_now) begin
+          diag[12:10] <= cmd_err;
           failed    <= (cmd_err != 0);
           load_sent <= is_load;
           state     <= DONE;
@@ -169,6 +183,7 @@ module mem_mirror #(
       end
       DONE: begin
         finished <= 1;
+        diag[14] <= 1;
         if (!save_2 && !load_2) begin finished <= 0; failed <= 0; state <= IDLE; end
       end
       default: state <= IDLE;
@@ -176,6 +191,7 @@ module mem_mirror #(
 
     if (&timer && state != IDLE && state != DONE) begin
       failed    <= 1;
+      diag[13]  <= 1;
       load_sent <= is_load && (state == XFER_WAIT);
       state     <= DONE;
     end

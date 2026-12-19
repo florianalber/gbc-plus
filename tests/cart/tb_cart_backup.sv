@@ -6,14 +6,14 @@
 module tb;
   reg clk = 0; always #6.7 clk = ~clk;
   integer errors = 0, i, opens = 0, writes = 0;
-  reg start = 0; reg [31:0] addr = 0; wire [31:0] rd;
+  reg start = 0; reg [31:0] addr = 0; reg brd = 0; wire [31:0] rd;
   wire finished, failed, cmd_open, cmd_write; reg cmd_done = 0; reg [2:0] cmd_err = 0;
   wire [15:0] id; wire [31:0] baddr, len;
   reg [2:0] open_result = 1, write_result = 0; reg answer = 1;
 
   cart_backup #(.PREFIX(1 ? "/Saves/gb/florianalber.GBPlus/" : "/Saves/gbc/florianalber.GBCPlus/"), .TIMEOUT_BITS(12)) dut (.clk(clk), .start(start),
     .title("POKEMON YEL"), .checksum(16'h1A2B), .ring(3'd3), .bytes(18'd32768),
-    .finished(finished), .failed(failed), .bridge_addr(addr), .bridge_rd_data(rd),
+    .finished(finished), .failed(failed), .bridge_addr(addr), .bridge_rd(brd), .bridge_rd_data(rd),
     .cmd_open(cmd_open), .cmd_write(cmd_write), .cmd_done(cmd_done), .cmd_err(cmd_err),
     .cmd_id(id), .cmd_bridgeaddr(baddr), .cmd_length(len));
 
@@ -33,6 +33,7 @@ module tb;
     end
   end
 
+  task rdw(input [31:0] a); begin addr = a; @(negedge clk); brd = 1; @(negedge clk); brd = 0; end endtask
   task check(input reg ok, input [511:0] what);
     begin if (!ok) begin errors = errors + 1; $display("FAIL: %0s", what); end else $display("ok:   %0s", what); end
   endtask
@@ -45,13 +46,13 @@ module tb;
     want = "/Saves/gb/florianalber.GBPlus/POKEMON_YEL_1A2B_3.sav";
     repeat (5) @(posedge clk);
     for (i = 0; i < 52; i = i + 1) begin
-      addr = 32'h30000000 + (i & ~3); #1 name[8*(51-i) +: 8] = rd[8*(3-(i & 3)) +: 8];
+      rdw(32'h30000000 + (i & ~3)); name[8*(51-i) +: 8] = rd[8*(3-(i & 3)) +: 8];
     end
     check(name === want, "path of the backup file");
     $display("      %0s", name);
-    addr = 32'h30000000 + 52; #1 check(rd[31:24] === 8'd0, "path is zero terminated");
-    addr = 32'h30000100; #1 check(rd === 32'd3, "flags: create and resize");
-    addr = 32'h30000104; #1 check(rd === 32'd32768, "file size");
+    rdw(32'h30000000 + 52); check(rd[31:24] === 8'd0, "path is zero terminated");
+    rdw(32'h30000100); check(rd === 32'd3, "flags: create and resize");
+    rdw(32'h30000104); check(rd === 32'd32768, "file size");
 
     run;
     check(opens == 1 && writes == 1 && !failed, "open (created), then one write");

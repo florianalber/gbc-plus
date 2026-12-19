@@ -6,7 +6,7 @@
 module tb;
   reg clk = 0; always #6.7 clk = ~clk;
   integer errors = 0, i, opens = 0, writes = 0, reads = 0, sent = 0;
-  reg save = 0, load = 0; reg [31:0] addr = 0; wire [31:0] rd;
+  reg save = 0, load = 0; reg [31:0] addr = 0; reg brd = 0; wire [31:0] rd;
   wire finished, failed, load_sent, cmd_open, cmd_write, cmd_read; reg cmd_done = 0; reg [2:0] cmd_err = 0;
   wire [15:0] id; wire [31:0] baddr, len;
   reg [2:0] open_result = 1, open_result2 = 1, xfer_result = 0; reg answer = 1;
@@ -16,7 +16,7 @@ module tb;
                .TIMEOUT_BITS(12)) dut (.clk(clk),
     .save(save), .save_bytes(19'd181040), .load(load), .load_bytes(19'd82736),
     .title("POKEMON YEL"), .checksum(16'h1A2B),
-    .finished(finished), .failed(failed), .load_sent(load_sent), .bridge_addr(addr), .bridge_rd_data(rd),
+    .finished(finished), .failed(failed), .load_sent(load_sent), .bridge_addr(addr), .bridge_rd(brd), .bridge_rd_data(rd),
     .cmd_open(cmd_open), .cmd_write(cmd_write), .cmd_read(cmd_read), .cmd_done(cmd_done), .cmd_err(cmd_err),
     .cmd_id(id), .cmd_bridgeaddr(baddr), .cmd_length(len));
 
@@ -43,6 +43,7 @@ module tb;
     end
   end
 
+  task rdw(input [31:0] a); begin addr = a; @(negedge clk); brd = 1; @(negedge clk); brd = 0; end endtask
   task check(input reg ok, input [511:0] what);
     begin if (!ok) begin errors = errors + 1; $display("FAIL: %0s", what); end else $display("ok:   %0s", what); end
   endtask
@@ -52,9 +53,9 @@ module tb;
     begin
       name = 0;
       for (i = 0; i < n; i = i + 1) begin
-        addr = 32'h60000000 + (i & ~3); #1 name[8*(n-1-i) +: 8] = rd[8*(3-(i & 3)) +: 8];
+        rdw(32'h60000000 + (i & ~3)); name[8*(n-1-i) +: 8] = rd[8*(3-(i & 3)) +: 8];
       end
-      addr = 32'h60000000 + n; #1 if (rd[8*(3-(n & 3)) +: 8] !== 8'd0) begin errors = errors + 1; $display("FAIL: not terminated"); end
+      rdw(32'h60000000 + n); if (rd[8*(3-(n & 3)) +: 8] !== 8'd0) begin errors = errors + 1; $display("FAIL: not terminated"); end
     end
   endtask
   task run_save; begin open_n = 0; save = 1; wait (finished); @(posedge clk); end endtask
@@ -67,8 +68,8 @@ module tb;
     want = "/Saves/gbc/common/m_POKEMON_YEL_1A2B.sta";
     check(name === want, "path of the Memory file (first folder)");
     $display("      %0s", name[8*40-1:0]);
-    addr = 32'h60000100; #1 check(rd === 32'd3, "save: create and resize");
-    addr = 32'h60000104; #1 check(rd === 32'd181040, "save: file size");
+    rdw(32'h60000100); check(rd === 32'd3, "save: create and resize");
+    rdw(32'h60000104); check(rd === 32'd181040, "save: file size");
 
     // save, first folder accepted
     run_save;
@@ -97,10 +98,10 @@ module tb;
     // load: open without create, then read into the savestate address
     opens = 0; reads = 0; sent = 0; open_result = 0; open_result2 = 0;
     load = 1; wait (opens == 1); repeat (5) @(posedge clk);
-    addr = 32'h60000100; #1 check(rd === 32'd0, "load: no create, no resize");
+    rdw(32'h60000100); check(rd === 32'd0, "load: no create, no resize");
     wait (finished); @(posedge clk);
     check(opens == 1 && reads == 1 && !failed && sent == 1, "load: open, one read, data sent");
-    check(id === 16'd21 && baddr === 32'h40000000 && len === 32'd82736, "load: read parameters");
+    check(id === 16'd21 && baddr === 32'h40000000 && len === 32'hFFFFFFFF, "load: read parameters");
     stop;
 
     // load, no file anywhere: nothing is read

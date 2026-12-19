@@ -47,9 +47,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { core: gbc,     isgbc: 1, link: 0 }
-          - { core: gb,      isgbc: 0, link: 0 }
-          - { core: gbclink, isgbc: 1, link: 1 }   # two Game Boy Colors wired to each other
+          - { core: gbc,     isgbc: 1, link: 0, seed: 2 }
+          - { core: gb,      isgbc: 0, link: 0, seed: 1 }
+          - { core: gbclink, isgbc: 1, link: 1, seed: 1 }   # two Game Boy Colors wired to each other
     steps:
       - uses: actions/checkout@v4
       - name: Free disk space for the Quartus image
@@ -66,6 +66,9 @@ jobs:
             sed -i 's|^//`define link2p|`define link2p|' src/core/core_top.sv
             grep -n '^`define link2p' src/core/core_top.sv
           fi
+          # fitter seed per core (each fits on its own; a seed that meets timing for one may not for the other)
+          sed -i 's/^set_global_assignment -name SEED .*/set_global_assignment -name SEED ${{ matrix.seed }}/' src/ap_core.qsf
+          grep -n 'name SEED' src/ap_core.qsf
       - name: Compile (${{ matrix.core }})
         run: |
           cat > ci_build.sh <<'SH'
@@ -90,6 +93,7 @@ jobs:
           section "critical warnings"; grep -a '^Critical Warning' compile.log | cut -c1-300 | sort | uniq -c | sort -rn | head -30 || true
           section "fitter summary";  cat $o/ap_core.fit.summary 2> /dev/null | head -40 || true
           section "sta summary";     cat $o/ap_core.sta.summary 2> /dev/null | head -150 || true
+          section "failing slack";   grep -B2 -E '^Slack *: *-' $o/ap_core.sta.summary 2> /dev/null || true
           section "tail of the log"; tail -25 compile.log 2> /dev/null || true
           grep -q 'rc=0' build.rc
       - name: Timing

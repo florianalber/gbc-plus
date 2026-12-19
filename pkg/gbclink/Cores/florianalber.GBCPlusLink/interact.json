@@ -85,17 +85,6 @@
         "value": "0x00010000"
       },
       {
-        "name": "Enable GBA",
-        "id": 1000,
-        "type": "check",
-        "enabled": true,
-        "persist": true,
-        "address": "0xF1000000",
-        "mask": "0xFFFFFFFD",
-        "defaultval": 0,
-        "value": "0x00000002"
-      },
-      {
         "name": "Cartridge Mode",
         "id": 1012,
         "type": "list",
