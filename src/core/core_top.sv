@@ -552,7 +552,7 @@ logic [1:0] tint;
 always_comb begin
   // These settings trigger a reset
   sgb_en         = boot_settings_s[0];
-  gba_en         = boot_settings_s[1];
+  gba_en         = 1'b0; // fixed off: original GBC behaviour (games that see a GBA brighten their colours)
 
   // These settings don't
   // Fixed since the menu was trimmed to match GBA Plus: rumble on, Fast Forward available

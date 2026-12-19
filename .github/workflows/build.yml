@@ -44,8 +44,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { core: gbc, isgbc: 1 }
-          - { core: gb,  isgbc: 0 }
+          - { core: gbc, isgbc: 1, seed: 2 }
+          - { core: gb,  isgbc: 0, seed: 1 }
     steps:
       - uses: actions/checkout@v4
       - name: Free disk space for the Quartus image
@@ -58,6 +58,9 @@ jobs:
         run: |
           sed -i 's/^`define isgbc .*/`define isgbc ${{ matrix.isgbc }}/' src/core/core_top.sv
           grep -n '^`define isgbc' src/core/core_top.sv
+          # fitter seed per core (each fits on its own; a seed that meets timing for one may not for the other)
+          sed -i 's/^set_global_assignment -name SEED .*/set_global_assignment -name SEED ${{ matrix.seed }}/' src/ap_core.qsf
+          grep -n 'name SEED' src/ap_core.qsf
       - name: Compile (${{ matrix.core }})
         run: |
           cat > ci_build.sh <<'SH'
