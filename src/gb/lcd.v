@@ -33,6 +33,8 @@ module lcd
 	input        analog_wide,
 
 	input        on,
+	// fast forward, slow motion or rewind (clk_sys domain): the Game Boy's frames do not come at the output's rate
+	input        unsynced,
 
 	// VGA output
 	input            clk_vid, // 67.108864 MHz
@@ -177,6 +179,7 @@ always @(posedge clk_vid) begin
 	reg [14:0] inptr,inptr1,inptr2;
 	reg old_lcd_off;
 	reg old_on;
+	reg unsynced_1, unsynced_v;
 
 	inptr2 <= vbuffer_inptr;
 	inptr1 <= inptr2;
@@ -233,10 +236,23 @@ always @(posedge clk_vid) begin
 	old_lcd_off <= lcd_off;
 	old_on <= on;
 	
+	unsynced_1 <= unsynced;
+	unsynced_v <= unsynced_1;
+
 	// Lcd turned on. Wait in vblank for output reset.
 	if (~old_on & on & ~vb) wait_vbl <= 1'b1; // lcd enabled
 
-	if (old_lcd_off & ~lcd_off & vb) begin // lcd enabled or out of vblank
+	// A Game Boy frame starts while the output is not aligned to it (after fast forward, slow
+	// motion, rewind or a Memory load): wait in the output's vblank for the next frame start,
+	// as when the LCD is turned on. Otherwise the tear stays until the game turns the LCD off.
+	// Small offsets are kept. (GrouchoGlasses42/openfpga-GBC b630621)
+	if (old_lcd_off & ~lcd_off & on & ~vb & ~unsynced_v & ~(v_cnt < 9'd2 || v_cnt >= VTOTAL-8))
+		wait_vbl <= 1'b1;
+
+	// While the Game Boy does not run at 1x, its frame starts do not restart the output: they
+	// came at any point of the output's vblank and gave short frames, which made the dock
+	// flicker (nyberg333/openfpga-GBC 4081c68, 1584019). A turned on LCD still does.
+	if (old_lcd_off & ~lcd_off & vb & (~unsynced_v | wait_vbl)) begin // lcd enabled or out of vblank
 		wait_vbl <= 0;
 		h_cnt <= 0;
 		v_cnt <= 0;
