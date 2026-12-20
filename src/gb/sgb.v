@@ -28,6 +28,7 @@ module sgb (
 
 	input [1:0]  joy_p54,
 	output [3:0] joy_do,
+	output       mlt_on,      // the game asked for two or four joypads (MLT_REQ)
 
 	input        border_download,
 	input        ioctl_wr,
@@ -375,6 +376,7 @@ always @(posedge clk_sys) begin
 	end
 end
 
+assign mlt_on = sgb_en & mlt_ctrl[0];
 assign joy_do = (sgb_en & p15 & p14) ? ~{2'b00,joypad_id} : joy_data;
 
 wire [3:0] joy_dir     = ~{ joystick[2], joystick[3], joystick[1], joystick[0] } | {4{p14}};

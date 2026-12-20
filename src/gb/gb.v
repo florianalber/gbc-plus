@@ -82,6 +82,12 @@ module gb (
 	output speed,   //GBC
 	output DMA_on,
 
+	// cheat engine (cheatcodes.sv, cheat_poker.sv; from kroy-the-rabbit/openfpga-GBC-cheats):
+	// Game Genie codes override the CPU's read, GameShark codes are written into RAM at vblank
+	input          gg_reset,
+	input  [31:0]  gg_mask,
+	input  [128:0] gg_code,
+
 	//serial port
 	output sc_int_clock2,
 	input serial_clk_in,
@@ -329,6 +335,14 @@ assign cpu_tick = cpu_clken;
 wire cpu_stop;
 
 wire [15:0] cpu_addr_raw;
+wire savestate_busy;          // declared early: the cheat poker yields RAM port B to the savestate engine
+wire video_irq, vblank_irq;
+
+// A Game Genie code only stands in for a byte the cartridge would have supplied:
+// never for the interrupt vector or the boot ROM (same low addresses).
+wire genie_ovr;
+wire [7:0] genie_data;
+wire cheat_ovr = genie_ovr & ~irq_ack & ~sel_boot_rom;
 
 wire [7:0] snd_d_in;
 wire [7:0] snd_d_out;
@@ -362,7 +376,7 @@ GBse cpu (
    .HALT_n            (                 ),
    .BUSAK_n           (                 ),
    .A                 ( cpu_addr_raw    ),
-   .DI                ( cpu_di          ),
+   .DI                ( cheat_ovr ? genie_data : cpu_di ),
    .DO                ( cpu_do          ),
 	.STOP              ( cpu_stop        ),
    .isGBC             ( isGBC           ),
@@ -555,7 +569,6 @@ reg [3:0] inputD, inputD2;
 // irq is low when an enable irq is active
 assign irq_n = !(ie_r & if_r);
 
-wire video_irq,vblank_irq;
 wire timer_irq;
 
 reg old_vblank_irq, old_video_irq, old_timer_irq, old_serial_irq;
@@ -816,6 +829,60 @@ hdma hdma(
 // -------------------------- zero page ram ---------------------------
 // --------------------------------------------------------------------
 
+// --------------------------------------------------------------------
+// --------------------------- Cheat engine ---------------------------
+// --------------------------------------------------------------------
+wire [4:0]  cheat_scan_index;
+wire [15:0] cheat_scan_addr;
+wire [7:0]  cheat_scan_data;
+wire        cheat_scan_poke, cheat_scan_bankq;
+wire [3:0]  cheat_scan_bank;
+
+CODES #(.MAX_CODES(32), .MAX_GROUPS(32)) codes (
+	.clk            (clk_sys),
+	.reset          (gg_reset),
+	.enable         (1'b1),
+	.available      (),
+	.addr_in        (cpu_addr),
+	.data_in        (cpu_di),
+	.code           (gg_code),
+	.enable_mask    (gg_mask),
+	.genie_ovr      (genie_ovr),
+	.genie_data     (genie_data),
+	.scan_index     (cheat_scan_index),
+	.scan_addr      (cheat_scan_addr),
+	.scan_data      (cheat_scan_data),
+	.scan_poke      (cheat_scan_poke),
+	.scan_bank      (cheat_scan_bank),
+	.scan_bank_qual (cheat_scan_bankq),
+	.entry_count    ()
+);
+
+wire        poke_wr;
+wire [15:0] poke_addr;
+wire [7:0]  poke_data;
+
+cheat_poker #(.MAX_CODES(32), .INDEX_W(5)) poker (
+	.clk            (clk_sys),
+	.reset          (gg_reset),
+	.enable         (1'b1),
+	.vblank         (vblank_irq),
+	.blocked        (savestate_busy),
+	.scan_index     (cheat_scan_index),
+	.scan_addr      (cheat_scan_addr),
+	.scan_data      (cheat_scan_data),
+	.scan_poke      (cheat_scan_poke),
+	.scan_bank      (cheat_scan_bank),
+	.scan_bank_qual (cheat_scan_bankq),
+	.wram_bank      (wram_bank),
+	.poke_wr        (poke_wr),
+	.poke_addr      (poke_addr),
+	.poke_data      (poke_data)
+);
+
+wire poke_hram = poke_wr && (poke_addr[15:7] == 9'b111111111) && (poke_addr != 16'hFFFF); // $FF80-$FFFE
+wire poke_wram = poke_wr && (poke_addr[15:13] == 3'b110);                                // $C000-$DFFF
+
 // 127 bytes internal zero page ram from $ff80 to $fffe
 wire cpu_wr_zpram = sel_zpram && !cpu_wr_n;
 
@@ -827,9 +894,9 @@ dpram #(7) zpram (
 	.q_a       (zpram_do     ),
 	
 	.clock_b   (clk_sys),
-	.address_b (Savestate_RAMAddr[6:0]),
-	.wren_b    (Savestate_RAMRWrEn[3]),
-	.data_b    (Savestate_RAMWriteData),
+	.address_b (savestate_busy ? Savestate_RAMAddr[6:0] : poke_addr[6:0]),
+	.wren_b    (savestate_busy ? Savestate_RAMRWrEn[3]  : poke_hram),
+	.data_b    (savestate_busy ? Savestate_RAMWriteData : poke_data),
 	.q_b       (Savestate_RAMReadData_ZRAM)
 );
 
@@ -854,6 +921,8 @@ wire [2:0] wram_bank_o = (!wram_bank ? 3'd1 : wram_bank);
 wire [14:0] wram_addr = (wram_addr_i[12]) ? { wram_bank_o, wram_addr_i[11:0] }  // bank 1-7 $D000-DFFF
                                           : {        3'd0, wram_addr_i[11:0] }; // bank 0   $C000-CFFF
 
+wire [14:0] poke_wram_addr = (poke_addr[12]) ? { wram_bank_o, poke_addr[11:0] } : { 3'd0, poke_addr[11:0] };
+
 dpram #(15) wram (
 	.clock_a   (clk_cpu),
 	.address_a (wram_addr),
@@ -862,9 +931,9 @@ dpram #(15) wram (
 	.q_a       (wram_do),
 	
 	.clock_b   (clk_sys),
-	.address_b (Savestate_RAMAddr[14:0]),
-	.wren_b    (Savestate_RAMRWrEn[0]),
-	.data_b    (Savestate_RAMWriteData),
+	.address_b (savestate_busy ? Savestate_RAMAddr[14:0] : poke_wram_addr),
+	.wren_b    (savestate_busy ? Savestate_RAMRWrEn[0]   : poke_wram),
+	.data_b    (savestate_busy ? Savestate_RAMWriteData  : poke_data),
 	.q_b       (Savestate_RAMReadData_WRAM)
 );
 
@@ -1023,7 +1092,6 @@ assign DMA_on = cart_sel & (hdma_active | dma_rd);
 wire savestate_savestate;
 wire savestate_loadstate;
 wire [31:0] savestate_address;
-wire savestate_busy;
 wire savestate_loaded;
 
 assign SaveStateExt_Din  = SaveStateBus_Din;

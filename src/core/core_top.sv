@@ -455,6 +455,9 @@ always_comb begin
     32'hF1000000: begin bridge_rd_data = int_bridge_read_data;        end
     32'hF2000000: begin bridge_rd_data = int_bridge_read_data;        end
     32'hF3000000: begin bridge_rd_data = int_bridge_read_data;        end
+    32'hF5000000: begin bridge_rd_data = int_bridge_read_data;        end
+    32'hF6000000: begin bridge_rd_data = int_bridge_read_data;        end
+    32'hF7000000: begin bridge_rd_data = int_bridge_read_data;        end
     default:      begin bridge_rd_data = 0;                           end
   endcase
 end
@@ -464,6 +467,11 @@ reg [31:0] run_settings  = 32'h0;
 // Fast Forward Speed in a register of its own, so the menu's values are 0, 1, 2 in menu order
 reg  [1:0] ff_speed_set  = 2'd1; // 0 = 0.5x (slow motion), 1 = 2x, 2 = 3x
 reg        mirror_load_req = 0; // menu "Load Last Memory", until mem_mirror is done with it
+// Settings with an address each (one menu entry writing one word); list values = menu order
+reg        cheats_set    = 1'b1; // Cheats: on = the codes of a loaded .cht file act
+reg  [1:0] autofire_set  = 2'd0; // Autofire: 0 off, 1 A, 2 B, 3 A+B
+reg        gb_colors_set = 1'b0; // GB Game Colors (GBC core): 0 = GBC, 1 = palette file (.gbp)
+wire       sgb_extra_74;         // Super Game Boy extra buttons in use: X/Y/L/R belong to the game
 wire       mirror_finished, mirror_on_74;
 wire       lr_both = cont1_key[8] & cont1_key[9];
 reg        lr_prev = 0;
@@ -475,7 +483,7 @@ always_ff @(posedge clk_74a) begin
   // L+R pressed together (outside the menu) does the same as the menu entry. The Pocket's own
   // quick load cannot help here: after a restart it has no Memory of a cartridge to send.
   lr_prev <= lr_both;
-  if (lr_both && !lr_prev && !osnotify_inmenu) mirror_load_req <= 1;
+  if (lr_both && !lr_prev && !osnotify_inmenu && !sgb_extra_74) mirror_load_req <= 1;
 
   if(bridge_wr) begin
     case (bridge_addr)
@@ -484,6 +492,9 @@ always_ff @(posedge clk_74a) begin
       32'hF2000000: begin run_settings   <= bridge_wr_data;                   end //! Runtime settings
       32'hF3000000: begin ff_speed_set   <= bridge_wr_data[1:0];              end //! Fast Forward Speed
       32'hF4000000: begin mirror_load_req <= 1;                               end //! Load Last Memory
+      32'hF5000000: begin cheats_set     <= bridge_wr_data[0];                end //! Cheats
+      32'hF6000000: begin autofire_set   <= bridge_wr_data[1:0];              end //! Autofire
+      32'hF7000000: begin gb_colors_set  <= bridge_wr_data[0];                end //! GB Game Colors
     endcase
   end
 
@@ -492,6 +503,9 @@ always_ff @(posedge clk_74a) begin
       32'hF1000000: begin int_bridge_read_data  <= boot_settings;  end //! System Settings
       32'hF2000000: begin int_bridge_read_data  <= run_settings;   end //! Runtime settings
       32'hF3000000: begin int_bridge_read_data  <= {30'd0, ff_speed_set}; end
+      32'hF5000000: begin int_bridge_read_data  <= {31'd0, cheats_set};   end
+      32'hF6000000: begin int_bridge_read_data  <= {30'd0, autofire_set}; end
+      32'hF7000000: begin int_bridge_read_data  <= {31'd0, gb_colors_set}; end
     endcase
   end
 end
@@ -512,6 +526,13 @@ synch_3 #(.WIDTH(32)) s08 (boot_settings,   boot_settings_s,    clk_sys);
 synch_3 #(.WIDTH(32)) s09 (run_settings,    run_settings_s,     clk_sys);
 logic [1:0] ff_speed_set_s;
 synch_3 #(.WIDTH(2))  s09b (ff_speed_set,   ff_speed_set_s,     clk_sys);
+logic cheats_s, gb_colors_s;
+logic [1:0] autofire_s;
+logic [31:0] cont1_joy_s;
+synch_3               s09c (cheats_set,     cheats_s,           clk_sys);
+synch_3 #(.WIDTH(2))  s09d (autofire_set,   autofire_s,         clk_sys);
+synch_3               s09e (gb_colors_set,  gb_colors_s,        clk_sys);
+synch_3 #(.WIDTH(32)) s09f (cont1_joy,      cont1_joy_s,        clk_sys);
 synch_3               s10 (osnotify_adapter_play, cart_physical_mode, clk_sys);
 logic inmenu_s;
 synch_3               s11 (osnotify_inmenu,       inmenu_s,           clk_sys);
@@ -726,7 +747,7 @@ save_handler save_handler
   ///////////////////////////// Rewind /////////////////////////////////
   // Snapshots of the savestate stream go to the two PSRAM chips, see rewind_ctrl.sv.
 
-  wire rewind_button = cont1_key_s[6]; // X, as in GBA Plus
+  wire rewind_button = cont1_key_s[6] & ~sgb_extra; // X, as in GBA Plus
 
   rewind_ctrl rewind_ctrl
   (
@@ -853,7 +874,7 @@ save_handler save_handler
 reg ioctl_download = 0;
 
 always_ff @(posedge clk_74a) begin
-  if      (dataslot_requestwrite) ioctl_download <= 1;
+  if      (dataslot_requestwrite && dataslot_requestwrite_id != 16'd7) ioctl_download <= 1;
   else if (dataslot_allcomplete)  ioctl_download <= 0;
 end
 
@@ -894,7 +915,109 @@ always_comb begin
   boot_download  = cgb_boot_download | dmg_boot_download | sgb_boot_download;
 end
 
+///////////////////////////// Cheats /////////////////////////////////
+// Data slot 7 streams a libretro .cht file (next to the ROM, named <rom file>.cht, or picked
+// in the menu) to 0x7xxxxxxx. cheat_loader parses it byte by byte and hands each Game Genie /
+// GameShark code to the cheat engine in gb.v (cheatcodes.sv, cheat_poker.sv). The three
+// modules come from kroy-the-rabbit/openfpga-GBC-cheats (GPL-3.0-or-later); its on-screen
+// list and per-cheat menu switches are left out: menu "Cheats" switches all codes the file
+// leaves on (a cheat without an _enable key counts as on).
+wire       cheat_wr;
+wire [7:0] cheat_dout;
+
+data_loader #(
+  .ADDRESS_MASK_UPPER_4   ( 4'h7  ),
+  .OUTPUT_WORD_SIZE       ( 1     ),
+  .WRITE_MEM_CLOCK_DELAY  ( 4     )   // 16 clk_sys per 32-bit word: ahead of APF, no FIFO overrun
+) cheat_data_loader (
+  .clk_74a              ( clk_74a               ),
+  .clk_memory           ( clk_sys               ),
+  .bridge_wr            ( bridge_wr             ),
+  .bridge_endian_little ( bridge_endian_little  ),
+  .bridge_addr          ( bridge_addr           ),
+  .bridge_wr_data       ( bridge_wr_data        ),
+  .write_en             ( cheat_wr              ),
+  .write_addr           (                       ),
+  .write_data           ( cheat_dout            )
+);
+
+// A new cheat file, a new ROM (or cartridge copy) and a core reset clear the codes.
+reg cheat_req_tgl = 0;
+always_ff @(posedge clk_74a) if (dataslot_requestwrite && dataslot_requestwrite_id == 16'd7) cheat_req_tgl <= ~cheat_req_tgl;
+logic cheat_req_s;
+synch_3 s_cheat_req (cheat_req_tgl, cheat_req_s, clk_sys);
+reg cheat_req_d = 0, cart_dl_d = 0;
+always_ff @(posedge clk_sys) begin
+  cheat_req_d <= cheat_req_s;
+  cart_dl_d   <= cart_download;
+end
+wire gg_reset = ~reset_n_s | (cheat_req_s ^ cheat_req_d) | (cart_download & ~cart_dl_d);
+
+wire [128:0] gg_code;
+wire [31:0]  cheat_enable;
+
+cheat_loader #(
+  .MAX_CODES  ( 32 ),
+  .MAX_GROUPS ( 32 )
+) cheat_loader (
+  .clk         ( clk_sys      ),
+  .reset       ( gg_reset     ),
+  .wr          ( cheat_wr     ),
+  .data        ( cheat_dout   ),
+  .code        ( gg_code      ),
+  .enable_mask ( cheat_enable ),
+  .code_count  (              ),
+  .codes_on    (              ),
+  .group_count (              ),
+  .byte_count  (              ),
+  .desc_wr     (              ),
+  .desc_group  (              ),
+  .desc_col    (              ),
+  .desc_char   (              ),
+  .desc_end    (              )
+);
+
+// No code acts while a file is still arriving (an "_enable = false" comes after its code)
+// and for 2 ms after its last byte.
+reg [15:0] cheat_quiet = 0;
+always_ff @(posedge clk_sys) begin
+  if (gg_reset | cheat_wr) cheat_quiet <= 0;
+  else if (~&cheat_quiet)  cheat_quiet <= cheat_quiet + 1'd1;
+end
+wire [31:0] cheat_mask = (cheats_s && &cheat_quiet) ? cheat_enable : 32'd0;
+
 reg isGBC = `isgbc;
+
+///////////////////////////// Tilt (MBC7) /////////////////////////////////
+// Kirby Tilt 'n' Tumble and the other MBC7 games read an accelerometer in the cartridge. From
+// a ROM file (or the copy of a cartridge's ROM, whose own sensor answers on the live bus
+// anyway) the emulated MBC7 reads it from here: the left stick of a docked controller with
+// analog sticks, otherwise the D-pad, which tilts smoothly (full tilt after about 0.2 s) and
+// still works as the D-pad. Values as MiSTer: signed, right/down positive.
+logic signed [7:0] tilt_x, tilt_y;
+reg   signed [7:0] dpad_x = 0, dpad_y = 0;
+reg   [15:0]       tilt_div = 0;
+wire  analog_pad = (cont1_key_s[31:28] == 4'h3);
+wire  signed [7:0] stick_x = cont1_joy_s[7:0]  ^ 8'h80;
+wire  signed [7:0] stick_y = cont1_joy_s[15:8] ^ 8'h80;
+wire  stick_used = analog_pad & ((stick_x > 8'sd12) | (stick_x < -8'sd12) | (stick_y > 8'sd12) | (stick_y < -8'sd12));
+localparam signed [7:0] TILT_FULL = 8'sd112;
+
+function automatic signed [7:0] tilt_step(input signed [7:0] cur, input plus, input minus);
+  logic signed [7:0] target;
+  target = (plus & ~minus) ? TILT_FULL : (minus & ~plus) ? -TILT_FULL : 8'sd0;
+  tilt_step = (cur < target) ? cur + 8'sd1 : (cur > target) ? cur - 8'sd1 : cur;
+endfunction
+
+always_ff @(posedge clk_sys) begin
+  tilt_div <= tilt_div + 1'd1;
+  if (tilt_div == 16'hFFFF) begin   // every 65536 clk_sys (about 2 ms): 112 steps take about 0.22 s
+    dpad_x <= tilt_step(dpad_x, cont1_key_s[3], cont1_key_s[2]);   // right, left
+    dpad_y <= tilt_step(dpad_y, cont1_key_s[1], cont1_key_s[0]);   // down, up
+  end
+end
+assign tilt_x = stick_used ? stick_x : dpad_x;
+assign tilt_y = stick_used ? stick_y : dpad_y;
 
 // ROM data comes from a file (data_loader) or from the cartridge dump (cart_bus)
 assign ioctl_wr   = dump_active ? dump_wr   : dl_wr;
@@ -1360,7 +1483,7 @@ cart_top cart
 
   .rom_di                     ( rom_do                  ),
 
-  .joystick_analog_0          ( 0                       ),
+  .joystick_analog_0          ( {tilt_y, tilt_x}        ),
 
   .ce_32k                     ( ce_32k                  ),
   .RTC_time                   ( rtc_data_s              ),
@@ -1486,6 +1609,11 @@ gb gb
   
   .speed                  ( speed                   ),
   .DMA_on                 ( DMA_on                  ),
+
+  // cheats
+  .gg_reset               ( gg_reset                ),
+  .gg_mask                ( cheat_mask              ),
+  .gg_code                ( gg_code                 ),
   
   // serial port
   .sc_int_clock2          ( sc_int_clock_out        ),
@@ -1555,6 +1683,12 @@ wire h_end;
 // The Game Boy does not run at 1x: the output does not follow its frame starts (see lcd.v)
 wire video_unsynced;
 
+// GB Game Colors (GBC core): a Game Boy game (no Game Boy Color support in its header) shows
+// the four colours of the palette file (data slot "Palette", .gbp; without one the green of
+// the original) instead of the colours the boot ROM picked. The shade index comes from the
+// PPU after BGP/OBP, as on a Game Boy.
+wire gb_colors_on = isGBC & gb_colors_s & ~isGBC_game;
+
 lcd lcd
 (
   // serial interface
@@ -1568,9 +1702,9 @@ lcd lcd
   .lcd_vs         ( sgb_lcd_vsync           ),
   .shadow         ( 0                       ),
 
-  .isGBC          ( isGBC                   ),
+  .isGBC          ( isGBC & ~gb_colors_on   ),
 
-  .tint           ( |tint & ~bw_en          ),
+  .tint           ( (|tint & ~bw_en) | gb_colors_on ),
   .inv            ( 0                       ),
   .originalcolors ( originalcolors          ),
   .analog_wide    ( 0                       ),
@@ -1609,8 +1743,29 @@ wire sgb_lcd_clkena, sgb_lcd_on, sgb_lcd_vsync, sgb_lcd_freeze;
 wire [1:0] sgb_lcd_mode;
 wire sgb_pal_en;
 
-wire [7:0] joystick_0 = {cont1_key_s[15], cont1_key_s[14], cont1_key_s[5], cont1_key_s[4], cont1_key_s[0], cont1_key_s[1], cont1_key_s[2], cont1_key_s[3]};
-wire [7:0] joystick_1 = {cont2_key_s[15], cont2_key_s[14], cont2_key_s[5], cont2_key_s[4], cont2_key_s[0], cont2_key_s[1], cont2_key_s[2], cont2_key_s[3]};
+// Autofire: a held A and/or B is pressed and released every second frame of the game
+// (15 presses a second at 1x), player 1 only.
+reg [1:0] af_frames = 0;
+reg       af_vs_d = 0;
+always_ff @(posedge clk_sys) begin
+  af_vs_d <= lcd_vsync;
+  if (lcd_vsync & ~af_vs_d) af_frames <= af_frames + 1'd1;
+end
+wire af_up = af_frames[1];   // released half of the cycle
+wire af_a  = autofire_s[0] & af_up;
+wire af_b  = autofire_s[1] & af_up;
+
+// Super Game Boy extra buttons (GB core, e.g. the Super Awakening hack of Link's Awakening):
+// a game that asks for several joypads and has no second controller gets the SNES pad's
+// X, Y, L, R as A, B, Left, Right of joypad 2, the way its SNES code maps them. Meanwhile
+// X, Y and L+R do not rewind, fast forward or load a Memory.
+wire sgb_mlt;
+wire sgb_extra = sgb_mlt & (cont2_key_s[31:28] == 4'h0);
+synch_3 s_sgb_extra (sgb_extra, sgb_extra_74, clk_74a);
+wire [7:0] joystick_extra = sgb_extra ? {2'b00, cont1_key_s[7], cont1_key_s[6], 2'b00, cont1_key_s[8], cont1_key_s[9]} : 8'd0;
+
+wire [7:0] joystick_0 = {cont1_key_s[15], cont1_key_s[14], cont1_key_s[5] & ~af_b, cont1_key_s[4] & ~af_a, cont1_key_s[0], cont1_key_s[1], cont1_key_s[2], cont1_key_s[3]};
+wire [7:0] joystick_1 = {cont2_key_s[15], cont2_key_s[14], cont2_key_s[5], cont2_key_s[4], cont2_key_s[0], cont2_key_s[1], cont2_key_s[2], cont2_key_s[3]} | joystick_extra;
 wire [7:0] joystick_2 = {cont3_key_s[15], cont3_key_s[14], cont3_key_s[5], cont3_key_s[4], cont3_key_s[0], cont3_key_s[1], cont3_key_s[2], cont3_key_s[3]};
 wire [7:0] joystick_3 = {cont4_key_s[15], cont4_key_s[14], cont4_key_s[5], cont4_key_s[4], cont4_key_s[0], cont4_key_s[1], cont4_key_s[2], cont4_key_s[3]};
 
@@ -1628,6 +1783,7 @@ sgb sgb (
   .joystick_3         ( joystick_3                    ),
   .joy_p54            ( joy_p54                       ),
   .joy_do             ( joy_do_sgb                    ),
+  .mlt_on             ( sgb_mlt                       ),
 
   .sgb_en             ( sgb_en & isSGB_game & ~isGBC  ),
   .tint               ( tint[1] & ~bw_en              ),
@@ -1635,7 +1791,7 @@ sgb sgb (
 
   .lcd_on             ( lcd_on                        ),
   .lcd_clkena         ( lcd_clkena                    ),
-  .lcd_data           ( lcd_data                      ),
+  .lcd_data           ( gb_colors_on ? {13'd0, lcd_data_gb} : lcd_data ),
   .lcd_data_gb        ( lcd_data_gb                   ),
   .lcd_mode           ( lcd_mode                      ),
   .lcd_vsync          ( lcd_vsync                     ),
@@ -1818,7 +1974,7 @@ speedcontrol speedcontrol
 
 // Hold: on while the button is down. Toggle: every press switches it. The same button and
 // modes serve the 0.5x slow motion speed, as in GBA Plus.
-wire ff_button = cont1_key_s[7]; // Y, as in GBA Plus
+wire ff_button = cont1_key_s[7] & ~sgb_extra; // Y, as in GBA Plus
 
 reg fast_forward;
 reg ff_toggle_state = 0;

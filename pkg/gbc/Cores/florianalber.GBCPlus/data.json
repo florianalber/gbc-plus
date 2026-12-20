@@ -33,6 +33,14 @@
         "address": "0x10000000"
       },
       {
+        "name": "Palette",
+        "id": 3,
+        "required": false,
+        "parameters": "0x209",
+        "extensions": ["gbp"],
+        "address": "0x10000000"
+      },
+      {
         "name": "Cartridge Save Backup",
         "id": 20,
         "required": false,
@@ -51,6 +59,15 @@
         "extensions": ["sta"],
         "size_maximum": "0x40000",
         "address": "0x50000000"
+      },
+      {
+        "name": "Cheats",
+        "id": 7,
+        "required": false,
+        "parameters": "0x005",
+        "extensions": ["cht", "txt"],
+        "address": "0x70000000",
+        "size_maximum": "0x100000"
       }
     ]
   }

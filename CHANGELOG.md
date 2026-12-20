@@ -2,6 +2,15 @@
 
 GBC Plus (`florianalber.GBCPlus`) and GB Plus (`florianalber.GBPlus`) are built from one source.
 
+## Unreleased
+
+- Cheats: Game Genie and GameShark codes from libretro `.cht` files (engine from kroy-the-rabbit's openfpga-GBC-cheats).
+- Autofire for A, B or both.
+- Tilt for Kirby Tilt 'n' Tumble (MBC7) with the analog stick of a docked controller or the D-pad.
+- GB Plus: Super Game Boy extra buttons X, Y, L, R for games that read them through joypad 2 (Super Awakening).
+- GB Plus: the palette file is remembered (budude2 issue 70).
+- GBC Plus: Game Boy games can use a palette file (menu "GB Game Colors").
+
 ## v1.0.0
 
 First release. Based on budude2's openfpga-GBC 1.4.0 (port of the MiSTer Gameboy core).
