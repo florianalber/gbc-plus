@@ -46,8 +46,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { core: gbc, isgbc: 1, seed: 2 }
-          - { core: gb,  isgbc: 0, seed: 1 }
+          - { core: gbc, isgbc: 1, seed: 3 }
+          - { core: gbc, isgbc: 1, seed: 4 }
+          - { core: gbc, isgbc: 1, seed: 5 }
+          - { core: gbc, isgbc: 1, seed: 6 }
     steps:
       - uses: actions/checkout@v4
       - name: Free disk space for the Quartus image
@@ -98,12 +100,12 @@ jobs:
         run: python3 scripts/package.py src/output_files/ap_core.rbf pkg/${{ matrix.core }} ${{ matrix.core }}-package.zip
       - uses: actions/upload-artifact@v4
         with:
-          name: package-${{ matrix.core }}
+          name: package-${{ matrix.core }}-${{ matrix.seed }}
           path: ${{ matrix.core }}-package.zip
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: reports-${{ matrix.core }}
+          name: reports-${{ matrix.core }}-${{ matrix.seed }}
           path: |
             compile.log
             src/output_files/*.rpt
