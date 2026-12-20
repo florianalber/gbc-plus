@@ -50,7 +50,7 @@ jobs:
       matrix:
         include:
           - { core: gbc, isgbc: 1, seed: 5 }
-          - { core: gb,  isgbc: 0, seed: 1 }
+          - { core: gb,  isgbc: 0, seed: 5 }
     steps:
       - uses: actions/checkout@v4
       - name: Free disk space for the Quartus image
