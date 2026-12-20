@@ -20,6 +20,7 @@ entity gbc_snd is
 
         is_gbc       : in std_logic;
         remove_pops  : in std_logic; -- 0: Accurate output, 1: Toggling DACs will not cause pops but some audio can be inaccurate.
+        ultrasonic_filter : in std_logic := '0'; -- 1: channels playing above ~20 kHz output their average level (see below)
 
         s1_read      : in std_logic;
         s1_write     : in std_logic;
@@ -47,10 +48,53 @@ architecture SYN of gbc_snd is
 			ce : in std_logic;
 			dac_en : in std_logic;
 			dac_invert : in std_logic;
-			dac_input : in std_logic_vector(3 downto 0);
+			dac_level : in unsigned(8 downto 0);
 			dac_output : out signed(8 downto 0)
 		);
 	end component;
+
+	-- Ultrasonic filter
+	-- Some games "mute" a channel by leaving it playing at frequency $7FF
+	-- (131 kHz square / 65.5 kHz wave) instead of disabling it, e.g. Trade &
+	-- Battle Card Hero's intro and Final Fantasy Adventure (upstream issue #31).
+	-- On hardware that tone is far above hearing range and is removed by the
+	-- analog output stage, leaving only its average (DC) level. Digitally it
+	-- aliases into audible static/buzz once resampled to 48 kHz. When enabled,
+	-- a channel whose tone is above ~20 kHz outputs its average level instead of
+	-- the waveform, which is what is audible on hardware anyway.
+	--
+	-- DAC levels are expressed in 1/32 of a 4-bit DAC code (0..480), so the
+	-- averages below are exact.
+
+	-- Square tone = 131072/(2048-x) Hz. x >= $7FA -> >= 21.8 kHz
+	function sq_ultrasonic(freq : std_logic_vector(10 downto 0)) return boolean is
+	begin
+		return freq(10 downto 3) = "11111111" and unsigned(freq(2 downto 0)) >= 2;
+	end function;
+
+	-- Wave tone (full 32-sample cycle) = 65536/(2048-x) Hz. x >= $7FD -> >= 21.8 kHz
+	function wav_ultrasonic(freq : std_logic_vector(10 downto 0)) return boolean is
+	begin
+		return freq(10 downto 2) = "111111111" and freq(1 downto 0) /= "00";
+	end function;
+
+	-- Average of a square channel over one duty period: vol * (high steps/8) * 32
+	function sq_avg_level(vol : std_logic_vector(3 downto 0); duty : std_logic_vector(1 downto 0)) return unsigned is
+		variable v : unsigned(8 downto 0);
+	begin
+		v := resize(unsigned(vol), 9);
+		case duty is
+			when "00"   => return shift_left(v, 2);                    -- 1/8 high
+			when "01"   => return shift_left(v, 3);                    -- 2/8 high
+			when "10"   => return shift_left(v, 4);                    -- 4/8 high
+			when others => return shift_left(v, 4) + shift_left(v, 3); -- 6/8 high
+		end case;
+	end function;
+
+	function code_level(code : std_logic_vector(3 downto 0)) return unsigned is
+	begin
+		return unsigned(code) & "00000";
+	end function;
 
 
     subtype wav_t is std_logic_vector(3 downto 0);
@@ -196,6 +240,13 @@ architecture SYN of gbc_snd is
 	signal sq2_dac_out		 : signed(8 downto 0);
 	signal wav_dac_out		 : signed(8 downto 0);
 	signal noi_dac_out		 : signed(8 downto 0);
+
+	signal sq1_level         : unsigned(8 downto 0);
+	signal sq2_level         : unsigned(8 downto 0);
+	signal wav_level         : unsigned(8 downto 0);
+	signal noi_level         : unsigned(8 downto 0);
+	signal wav_acc           : unsigned(8 downto 0); -- sum of output samples in current wave cycle
+	signal wav_avg           : unsigned(8 downto 0); -- sum of output samples in last full wave cycle (= 32 * average)
     
 begin
 
@@ -1378,6 +1429,8 @@ begin
 				wav_shift_r       := '0';
 				wav_index         <= unsigned(SS_Sound3(55 downto 51)); -- (others => '0');
 				wav_access        <= unsigned(SS_Sound3(57 downto 56)); -- (others => '0');
+				wav_acc           <= (others => '0');
+				wav_avg           <= (others => '0');
 
 				wav_len           := (others => '0');
 				wav_trigger_r     <= '0'; 
@@ -1412,12 +1465,20 @@ begin
 					if wav_trigger_r = '1' and wav_trigger = '0' then
 						wav_index <= (others => '0');
 						wav_shift_r := '0';
+						wav_acc   <= (others => '0');
 					else
 						-- Rotate wave table on rising edge of wav_shift
 						if wav_shift = '1' and wav_shift_r = '0' then
 								wav_index  <= wav_index + 1;
 								wav_wav_r  <= wav_ram(to_integer(wav_index + 1));
 								wav_access <= "10";
+								-- Ultrasonic filter: sum the 32 samples of each full cycle
+								if wav_index = 31 then
+									wav_avg <= wav_acc + unsigned(wav_wav);
+									wav_acc <= (others => '0');
+								else
+									wav_acc <= wav_acc + unsigned(wav_wav);
+								end if;
 						end if;
 						wav_shift_r := wav_shift;
 					end if;
@@ -1460,6 +1521,8 @@ begin
 					wav_shift_r := '0';
 					wav_index   <= (others => '0');
 					wav_access  <= (others => '0');
+					wav_acc     <= (others => '0');
+					wav_avg     <= (others => '0');
 
 					if is_gbc = '1' then
 						wav_len  := (others => '0');
@@ -1643,12 +1706,28 @@ begin
 		end if;
 	end process noise;
 
+	-- Ultrasonic filter: DAC input level per channel
+
+	sq1_level <= sq_avg_level(sq1_vol, sq1_duty)
+	             when ultrasonic_filter = '1' and sq_ultrasonic(sq1_freq) and sq1_playing = '1' and sq1_suppressed = '0'
+	             else code_level(sq1_wav);
+
+	sq2_level <= sq_avg_level(sq2_vol, sq2_duty)
+	             when ultrasonic_filter = '1' and sq_ultrasonic(sq2_freq) and sq2_playing = '1' and sq2_suppressed = '0'
+	             else code_level(sq2_wav);
+
+	wav_level <= wav_avg
+	             when ultrasonic_filter = '1' and wav_ultrasonic(wav_freq) and wav_playing = '1'
+	             else code_level(wav_wav);
+
+	noi_level <= code_level(noi_wav);
+
 	-- Analog hardware emulation
 
-	sq1_dac : apu_dac port map (clk=>clk, ce=>ce, dac_en=>sq1_dac_en, dac_invert => not remove_pops, dac_input=>sq1_wav,dac_output=>sq1_dac_out);
-	sq2_dac : apu_dac port map (clk=>clk, ce=>ce, dac_en=>sq2_dac_en, dac_invert => not remove_pops, dac_input=>sq2_wav,dac_output=>sq2_dac_out);
-	wav_dac : apu_dac port map (clk=>clk, ce=>ce, dac_en=>wav_enable, dac_invert => not remove_pops, dac_input=>wav_wav,dac_output=>wav_dac_out);
-	noi_dac : apu_dac port map (clk=>clk, ce=>ce, dac_en=>noi_dac_en, dac_invert => not remove_pops, dac_input=>noi_wav,dac_output=>noi_dac_out);
+	sq1_dac : apu_dac port map (clk=>clk, ce=>ce, dac_en=>sq1_dac_en, dac_invert => not remove_pops, dac_level=>sq1_level,dac_output=>sq1_dac_out);
+	sq2_dac : apu_dac port map (clk=>clk, ce=>ce, dac_en=>sq2_dac_en, dac_invert => not remove_pops, dac_level=>sq2_level,dac_output=>sq2_dac_out);
+	wav_dac : apu_dac port map (clk=>clk, ce=>ce, dac_en=>wav_enable, dac_invert => not remove_pops, dac_level=>wav_level,dac_output=>wav_dac_out);
+	noi_dac : apu_dac port map (clk=>clk, ce=>ce, dac_en=>noi_dac_en, dac_invert => not remove_pops, dac_level=>noi_level,dac_output=>noi_dac_out);
 
 
 	mixer : process (sq1_dac_out, sq2_dac_out, wav_dac_out, noi_dac_out, ch_map, ch_vol, remove_pops)
@@ -1708,7 +1787,7 @@ entity apu_dac is
 		ce            : in std_logic;
 		dac_en        : in std_logic;
 		dac_invert    : in std_logic;
-		dac_input     : in std_logic_vector(3 downto 0);
+		dac_level     : in unsigned(8 downto 0); -- DAC input code * 32 (0..480), may hold fractional averages
 		dac_output    : out signed(8 downto 0)
 	);
 end apu_dac;
@@ -1721,16 +1800,19 @@ architecture apu_dac_arch of apu_dac is
 	constant DAC_DECAY_PERIOD	: integer := dac_decay_timer'high;  -- Tick rate 41.5 kHz, full decay  6.1 ms
 	signal   dac_analog 	   	: signed(8 downto 0);
 
-	-- Convert a DAC input code to a pseudo-analog value
+	-- Convert a DAC input level (code * 32) to a pseudo-analog value.
+	-- For whole codes this is identical to the previous 4-bit mapping.
 	function dac_out(
-		wav : std_logic_vector(3 downto 0);
+		level : unsigned(8 downto 0);
 		invert : std_logic
 	) return signed is
+		variable v : signed(9 downto 0);
 	begin
 		if (invert = '1') then
-			return signed((wav xor "0111") & "00000"); -- 0xF = -256, 0x0 = 224.
+			v := to_signed(224, 10) - signed('0' & level); -- 0xF = -256, 0x0 = 224.
+			return v(8 downto 0);
 		else
-			return signed("0" & wav & "0000"); -- 0xF = 240, 0x0 = 0.
+			return signed('0' & level(8 downto 1)); -- 0xF = 240, 0x0 = 0.
 		end if;
 	end function;
 begin
@@ -1751,11 +1833,11 @@ begin
 		end if;
 	end process timers;
 
-	process(clk, ce, dac_en, dac_invert, dac_input, dac_decay_timer)
+	process(clk, ce, dac_en, dac_invert, dac_level, dac_decay_timer)
 	begin
 		if rising_edge(clk) and ce = '1' then
 			if dac_en = '1' then
-				dac_analog <= dac_out(dac_input, dac_invert);
+				dac_analog <= dac_out(dac_level, dac_invert);
 			elsif dac_decay_timer = 0 then
 				if dac_analog < 0 then
 					dac_analog <= dac_analog + 1;
