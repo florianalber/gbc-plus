@@ -26,8 +26,8 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
-      - name: Install Icarus Verilog
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq iverilog
+      - name: Install Icarus Verilog and GHDL
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq iverilog ghdl
       - name: Rewind controller
         run: tests/rewind/run.sh
       - name: Cartridge bus master
@@ -36,6 +36,8 @@ jobs:
         run: tests/mirror/run.sh
       - name: Loading screen and indicator
         run: tests/overlay/run.sh
+      - name: Fast forward and slow motion pacer
+        run: tests/speed/run.sh
 
   build:
     runs-on: ubuntu-latest
