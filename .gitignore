@@ -1,0 +1,9 @@
+work-obj*.cf
+*.vcd
+*.vvp
+src/db/
+src/incremental_db/
+src/output_files/
+ci_build.sh
+compile.log
+build.rc
