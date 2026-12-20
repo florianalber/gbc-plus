@@ -433,6 +433,7 @@ gbc_snd audio (
 	
 	.is_gbc        ( isGBC           ),
 	.remove_pops   ( audio_no_pops   ),
+	.ultrasonic_filter ( 1'b1     ), // tones above ~20 kHz play their average level (GrouchoGlasses42)
 
 	.s1_read  		( audio_rd  		),
 	.s1_write 		( audio_wr  		),

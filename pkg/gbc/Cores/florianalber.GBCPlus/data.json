@@ -24,7 +24,7 @@
         "name": "GBC BIOS",
         "filename": "gbc_bios.bin",
         "id": 4,
-        "required": true,
+        "required": false,
         "parameters": 136,
         "nonvolatile": false,
         "extensions": ["bin"],

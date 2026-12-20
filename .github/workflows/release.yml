@@ -1,0 +1,70 @@
+# Publishes GBC Plus and GB Plus as a GitHub release.
+# The version comes from the repository: both core.json files must name the same version X.Y.Z,
+# CHANGELOG.md must have a section "## vX.Y.Z", and the tag vX.Y.Z must not exist yet.
+# Builds both cores with the Build workflow (tests, timing gate), then creates the tag and the
+# release with one zip per core (florianalber.GBCPlus_X.Y.Z.zip, florianalber.GBPlus_X.Y.Z.zip)
+# and their sha256 files.
+name: Release
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: v
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -e
+          gbc=$(jq -r .core.metadata.version pkg/gbc/Cores/florianalber.GBCPlus/core.json)
+          gb=$(jq -r .core.metadata.version pkg/gb/Cores/florianalber.GBPlus/core.json)
+          [ "$gbc" = "$gb" ] || { echo "core.json versions differ: GBC $gbc, GB $gb"; exit 1; }
+          echo "$gbc" | grep -qE '^[0-9]+\.[0-9]+\.[0-9]+$' || { echo "bad version $gbc"; exit 1; }
+          if gh api "repos/${{ github.repository }}/git/ref/tags/v$gbc" > /dev/null 2>&1; then
+            echo "tag v$gbc exists already: raise the version in both core.json files"; exit 1
+          fi
+          awk -v h="## v$gbc" '$0 == h { f = 1; next } f && /^## / { exit } f { print }' CHANGELOG.md > notes.md
+          grep -q '[^[:space:]]' notes.md || { echo "CHANGELOG.md has no section ## v$gbc"; exit 1; }
+          cat notes.md
+          echo "version=$gbc" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: check
+    uses: ./.github/workflows/build.yml
+
+  release:
+    needs: [check, build]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: package-*
+          path: artifacts
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          V: ${{ needs.check.outputs.version }}
+        run: |
+          set -e
+          mkdir dist
+          cp artifacts/package-gbc/gbc-package.zip "dist/florianalber.GBCPlus_$V.zip"
+          cp artifacts/package-gb/gb-package.zip   "dist/florianalber.GBPlus_$V.zip"
+          (cd dist && for f in *.zip; do sha256sum "$f" > "$f.sha256"; done; ls -l; cat *.sha256)
+          awk -v h="## v$V" '$0 == h { f = 1; next } f && /^## / { exit } f { print }' CHANGELOG.md > notes.md
+          gh release create "v$V" dist/* --repo "${{ github.repository }}" --target "$GITHUB_SHA" \
+            --title "GBC Plus v$V" --notes-file notes.md

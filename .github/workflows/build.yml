@@ -10,12 +10,13 @@ on:
     branches: [main, master, 'claude/**', 'build/**']
     paths: ['src/**', 'pkg/**', 'scripts/**', 'tests/**', '.github/workflows/build.yml']
   workflow_dispatch:
+  workflow_call:   # from the Release workflow
 
 permissions:
   contents: read
 
 concurrency:
-  group: build-${{ github.ref }}
+  group: build-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 env:
@@ -27,8 +28,8 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
-      - name: Install Icarus Verilog
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq iverilog
+      - name: Install Icarus Verilog and GHDL
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq iverilog ghdl
       - name: Rewind controller
         run: tests/rewind/run.sh
       - name: Cartridge bus master
@@ -39,6 +40,8 @@ jobs:
         run: tests/mirror/run.sh
       - name: Loading screen and indicator
         run: tests/overlay/run.sh
+      - name: Fast forward and slow motion pacer
+        run: tests/speed/run.sh
 
   build:
     runs-on: ubuntu-latest
@@ -47,7 +50,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { core: gbc,     isgbc: 1, link: 0, seed: 2 }
+          - { core: gbc,     isgbc: 1, link: 0, seed: 5 }
           - { core: gb,      isgbc: 0, link: 0, seed: 1 }
           - { core: gbclink, isgbc: 1, link: 1, seed: 1 }   # two Game Boy Colors wired to each other
     steps:

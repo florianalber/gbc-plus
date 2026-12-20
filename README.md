@@ -1,12 +1,16 @@
-# Gameboy/Game Boy Color for Analogue Pocket
-Ported from the original core developed at https://github.com/MiSTer-devel/Gameboy_MiSTer
-
-Please report any issues encountered to this repo. Issues will be upstreamed as necessary.
+# GBC Plus / GB Plus for Analogue Pocket
+Fork of [budude2/openfpga-GBC](https://github.com/budude2/openfpga-GBC), the Pocket port of the
+[MiSTer Gameboy core](https://github.com/MiSTer-devel/Gameboy_MiSTer). Two cores come from one source:
+GBC Plus (`florianalber.GBCPlus`) and GB Plus (`florianalber.GBPlus`). They install next to budude2's
+cores and do not replace them.
 
 ## Installation
-To install the core, copy the `Assets`, `Cores`, and `Platform` folders over to the root of your SD card. Please note that Finder on macOS automatically _replaces_ folders, rather than merging them like Windows does, so you have to manually merge the folders.
+To install the core, copy the `Assets`, `Cores`, and `Platforms` folders over to the root of your SD card. Please note that Finder on macOS automatically _replaces_ folders, rather than merging them like Windows does, so you have to manually merge the folders.
 
-Place the GBC bios in `/Assets/gbc/common` named "gbc_bios.bin", the GB bios in `/Assets/gb/common` named "gb_bios.bin", and the SGB bios in `/Assets/gb/common` named "sgb_boot.bin".
+No BIOS file is needed: both cores carry the open boot ROMs of the MiSTer core (adapted from
+[SameBoy](https://github.com/LIJI32/SameBoy), MIT, see `src/BootROMs/LICENSE.txt`). A BIOS of your own
+replaces them if it is on the SD card: the GBC BIOS in `/Assets/gbc/common` named "gbc_bios.bin",
+the GB BIOS in `/Assets/gb/common` named "gb_bios.bin", the SGB BIOS in `/Assets/gb/common` named "sgb_boot.bin".
 
 
 ## Usage
@@ -30,6 +34,9 @@ Memory made during Play Cartridge (from the menu, by the Pocket's quick save, or
 L+R pressed together, brings it back after a restart (the Pocket's own quick load has nothing to
 send then). Like every Memory on a cartridge, it does not change the cartridge's own save RAM.
 
+The cartridge slot has power also when a ROM runs from the SD card, as before budude2's 1.4.0: a rumble
+cartridge works, and so does a link cable that needs 5 V (Game Boy Color cable).
+
 Always on, without a setting: Rewind, rumble, the copy of a cartridge's save to the SD card, and a quick start: the boot ROM runs silently at full speed behind a black screen, so the game appears after about half a second instead of after the logo. It still sets the colours for Game Boy games on the GBC.
 
 Buttons: Y = Fast Forward, X = Rewind, as in GBA Plus.
@@ -48,9 +55,11 @@ the game's title and the percentage; "SAVE > SD" while the save goes to the SD c
 * Super Gameboy Emulation
 * Custom Borders (SGB)
 * Custom Palettes (SGB)
-* Enhance GBA features
 * Save States and Sleep
-* External Cartridges
+* External Cartridges (ROM copied to memory, save RAM live on the cartridge, backup on the SD card)
+* Fast forward 2x/3x, slow motion 0.5x, rewind
+* Memories of a cartridge kept over a restart ("Load Last Memory")
 
-### In Progress
-¯\\_(ツ)_/¯
+### Not supported
+* Infrared, Game Boy Printer
+* GBA enhancements of GBC games (fixed off: they brighten the colours for the GBA screen, which looks pale on the Pocket)

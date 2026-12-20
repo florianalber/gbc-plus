@@ -1,0 +1,33 @@
+# Changelog
+
+GBC Plus (`florianalber.GBCPlus`) and GB Plus (`florianalber.GBPlus`) are built from one source.
+
+## v1.0.0
+
+First release. Based on budude2's openfpga-GBC 1.4.0 (port of the MiSTer Gameboy core).
+
+### Speed
+- Fast forward at a fixed 2x or 3x and slow motion at 0.5x, silent, on Y (hold or toggle).
+- Rewind on X, also while playing a cartridge.
+- Quick start: the boot ROM runs silently at full speed, the game appears after about half a second.
+- A small icon in the top right corner shows fast forward, slow motion and rewind.
+
+### Cartridges (Play Cartridge)
+- The ROM is copied into memory, the save RAM stays live on the cartridge.
+- Loading screen with a cartridge that fills up, the game's title and the percentage.
+- Copy of the cartridge's save on the SD card.
+- Memories made with a cartridge are kept over a restart: "Load Last Memory" in the menu or L+R.
+- Sleep and wake work with a cartridge.
+- Setting "Cartridge Mode": Direct for reproduction cartridges that save to flash.
+- Setting "Protect Cartridge Save".
+
+### Other
+- No BIOS file needed: open boot ROMs built in (SameBoy, MIT). A BIOS on the SD card still replaces them.
+- The cartridge slot has power also for ROMs from the SD card again: rumble cartridges and the 5 V link cable work (broken since budude2 1.4.0).
+- SGB: no wrong colours while an attribute file is still being written (from the MiSTer core).
+- No tear line left after fast forward, slow motion, rewind or a Memory load (from GrouchoGlasses42's fork).
+- No flicker in the dock during fast forward (from nyberg333's fork).
+- Audio: channels muted with an inaudible high tone no longer hiss (Final Fantasy Adventure, Card Hero; from GrouchoGlasses42's fork); no pops when a channel switches on or off.
+- MBC7 (Kirby Tilt 'n' Tumble): the first EEPROM read after a write is correct, the ball no longer rolls to one side (from TomJinW's fork).
+- Menu trimmed to match GBA Plus; GBA enhancements of GBC games fixed off (pale on the Pocket).
+- Installs next to budude2's cores with its own core IDs.

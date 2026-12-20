@@ -337,7 +337,9 @@ always @(posedge clk_sys) begin
 			end
 
 			if (command_run) begin
-				if(command_read && rw_cnt <= 2) begin // Fetch data
+				// Not in the cycle command_init resets rw_cnt: after a write rw_cnt is 2, so a
+				// fetch here would overwrite that reset and the first read would return stale data.
+				if(command_read && !command_init && rw_cnt <= 2) begin // Fetch data
 					ram_addr_r <= { command[6:0], rw_cnt[0] };
 
 					case (rw_cnt)

@@ -577,7 +577,7 @@ always_comb begin
   ff_en          = 1'b1;
   sgb_border_en  = run_settings_s[4];
   tint           = run_settings_s[6:5];
-  audio_no_pops  = 1'b0;
+  audio_no_pops  = 1'b1; // switching a channel's DAC does not pop (budude2 issue 60; on in arzacore and groucho too)
   // speedcontrol: 00 = 2x, 01 = 3x, 1x = 0.5x (slow motion)
   ff_speed       = (ff_speed_set_s == 2'd0) ? 2'b10 : (ff_speed_set_s == 2'd2) ? 2'b01 : 2'b00;
   ff_toggle      = run_settings_s[10];  // 0 = Hold, 1 = Toggle
@@ -1664,6 +1664,9 @@ wire ce_pix;
 wire [8:0] h_cnt, v_cnt;
 wire h_end;
 
+// The Game Boy does not run at 1x: the output does not follow its frame starts (see lcd.v)
+wire video_unsynced;
+
 `ifdef link2p
 // the other Game Boy, scaled down for the small picture in the corner
 wire        pip_wr;
@@ -1725,6 +1728,7 @@ lcd lcd
   .sgb_pal_en     ( sgb_pal_en              ),
   .sgb_en         ( sgb_border_en & sgb_en  ),
   .sgb_freeze     ( sgb_lcd_freeze          ),
+  .unsynced       ( video_unsynced          ),
 
   .clk_vid        ( clk_ram                 ),
   .hs             ( video_hs_gb             ),
@@ -2213,5 +2217,7 @@ always_ff @(posedge clk_sys) begin : ffwd
 
   fast_forward <= ff_en & ~ioctl_download & (ff_toggle ? ff_toggle_state : ff_button);
 end
+
+assign video_unsynced = ff_on | fast_forward | rewinding; // fast forward, slow motion, rewind, boot ROM run
 
 endmodule
