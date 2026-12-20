@@ -26,6 +26,41 @@ The menu follows GBA Plus: same names, same order.
 * **Cartridge Mode**: Copy ROM (default) or Direct (repro).
 * **Protect Cartridge Save**: no writes reach the cartridge's save RAM.
 * **Load Last Memory** (Play Cartridge, Copy ROM): loads the last Memory made for this cartridge.
+* **GB Game Colors** (GBC): GBC (default) keeps the colours the boot ROM picks for a Game Boy game;
+  Palette File shows Game Boy games in the four colours of a `.gbp` file (data slot **Palette**, the
+  file is remembered; without one the green of the original Game Boy).
+* **Autofire**: Off (default), A, B or A + B. A held button is pressed and released every second
+  frame of the game (15 times a second at normal speed).
+* **Cheats**: on (default) applies the codes of a loaded cheat file, off switches them all off.
+
+### Cheats
+Game Genie and GameShark codes from libretro `.cht` files. Put the file next to the ROM and name it
+after the whole ROM file name plus `.cht`, for example `Zelda.gbc.cht`. With a cartridge (or for any
+other file), pick it in the menu with the data slot **Cheats**; that has to be done again after a
+restart. Every cheat whose `cheatN_enable` is `true` (or that has no `_enable` line) is on; files
+from the libretro database list everything as `false`, so set the ones you want to `true`.
+
+```
+cheat0_desc = "Infinite Hearts"
+cheat0_code = "010CAAC6"
+cheat0_enable = true
+```
+
+Game Genie codes check their compare byte and do nothing on another version of the game. GameShark
+codes are written into the game's RAM every frame and do not check anything: a code for another
+version can damage the save, on a cartridge too. The cheat engine comes from
+[kroy-the-rabbit/openfpga-GBC-cheats](https://github.com/kroy-the-rabbit/openfpga-GBC-cheats).
+
+### Tilt (Kirby Tilt 'n' Tumble)
+For MBC7 games from the SD card, the left stick of a docked controller with analog sticks tilts the
+game; otherwise the D-pad does (smoothly, full tilt after about 0.2 s). A real Kirby Tilt 'n' Tumble
+cartridge uses its own sensor.
+
+### Super Game Boy extra buttons (GB)
+With **Enable SGB** on, a game that asks the Super Game Boy for several joypads and has no second
+controller gets X, Y, L, R as A, B, Left, Right of joypad 2, as the SNES does for the
+[Super Awakening](https://github.com/GoodLuckTrying/super-awakening) hack of Link's Awakening. During
+that, X, Y and L+R do not rewind, fast forward or load a Memory.
 
 The Pocket keeps Memories made with a physical cartridge only until the core is closed. So every
 Memory made during Play Cartridge (from the menu, by the Pocket's quick save, or by Sleep) also goes into a file of the core's own,
