@@ -1,4 +1,5 @@
-# Builds both cores (Game Boy and Game Boy Color, one source, macro `isgbc`)
+# Builds the cores (Game Boy, Game Boy Color and the link variant; one source, macros `isgbc`
+# and `link2p`)
 # with Quartus Prime Lite from a public image and uploads an SD card zip each.
 # The log ends with the fitter and timing summaries, so a build can be read
 # without downloading its artifacts.
@@ -33,6 +34,8 @@ jobs:
         run: tests/rewind/run.sh
       - name: Cartridge bus master
         run: tests/cart/run.sh
+      - name: "Link variant: second ROM and serial ports"
+        run: tests/link/run.sh
       - name: Memories of a cartridge on the SD card
         run: tests/mirror/run.sh
       - name: Loading screen and indicator
@@ -47,8 +50,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { core: gbc, isgbc: 1, seed: 5 }
-          - { core: gb,  isgbc: 0, seed: 1 }
+          - { core: gbc,     isgbc: 1, link: 0, seed: 5 }
+          - { core: gb,      isgbc: 0, link: 0, seed: 1 }
+          - { core: gbclink, isgbc: 1, link: 1, seed: 1 }   # two Game Boy Colors wired to each other
     steps:
       - uses: actions/checkout@v4
       - name: Free disk space for the Quartus image
@@ -61,6 +65,10 @@ jobs:
         run: |
           sed -i 's/^`define isgbc .*/`define isgbc ${{ matrix.isgbc }}/' src/core/core_top.sv
           grep -n '^`define isgbc' src/core/core_top.sv
+          if [ "${{ matrix.link }}" = 1 ]; then
+            sed -i 's|^//`define link2p|`define link2p|' src/core/core_top.sv
+            grep -n '^`define link2p' src/core/core_top.sv
+          fi
           # fitter seed per core (each fits on its own; a seed that meets timing for one may not for the other)
           sed -i 's/^set_global_assignment -name SEED .*/set_global_assignment -name SEED ${{ matrix.seed }}/' src/ap_core.qsf
           grep -n 'name SEED' src/ap_core.qsf

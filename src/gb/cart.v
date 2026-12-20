@@ -1,4 +1,4 @@
-module cart_top (
+module cart_top #(parameter CRAM_AW = 16) (
 	input         reset,
 
 	input         clk_sys,
@@ -424,29 +424,29 @@ assign ram_mask_file =              // 0 - no ram
 assign has_save = mbc_battery && (cart_ram_size > 0 || mbc2 || mbc7 || tama);
 
 // Up to 8kb * 16banks of Cart Ram (128kb)
-dpram #(16) cram_l (
+dpram #(CRAM_AW) cram_l (
 	.clock_a (clk_sys),
-	.address_a (cram_addr[16:1]),
+	.address_a (cram_addr[CRAM_AW:1]),
 	.wren_a (cram_wr & ~cram_addr[0]),
 	.data_a (cram_di),
 	.q_a (cram_q_l),
 
 	.clock_b (clk_sys),
-	.address_b (bk_addr[15:0]),
+	.address_b (bk_addr[CRAM_AW-1:0]),
 	.wren_b (bk_wr),
 	.data_b (bk_data[7:0]),
 	.q_b (bk_q[7:0])
 );
 
-dpram #(16) cram_h (
+dpram #(CRAM_AW) cram_h (
 	.clock_a (clk_sys),
-	.address_a (cram_addr[16:1]),
+	.address_a (cram_addr[CRAM_AW:1]),
 	.wren_a (cram_wr & cram_addr[0]),
 	.data_a (cram_di),
 	.q_a (cram_q_h),
 
 	.clock_b (clk_sys),
-	.address_b (bk_addr[15:0]),
+	.address_b (bk_addr[CRAM_AW-1:0]),
 	.wren_b (bk_wr),
 	.data_b (bk_data[15:8]),
 	.q_b (bk_q[15:8])

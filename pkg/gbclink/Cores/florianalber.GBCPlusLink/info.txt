@@ -1,0 +1,24 @@
+GBC Plus Link
+
+Two Game Boy Colors in one core, their link ports wired to each other,
+so you can trade or battle with yourself.
+
+Game 1 and Game 2 are picked at start. The left trigger switches the
+screen, the sound and the buttons to the other Game Boy; the other one
+stays visible as a small picture in the corner (setting "Small Second
+Screen"). Y is fast forward for both. On the Dock a
+second controller plays the Game Boy that is not on screen.
+
+Saves: Game 1 uses <game 1>.sav as usual. Game 2 uses <game 1>.sa2,
+named after game 1 (the Pocket names every save after the first slot).
+To trade with an existing save of game 2, copy it to that name first
+and copy it back afterwards. Keep a backup of both saves.
+
+A cartridge in the slot can be game 1 ("Play Cartridge"): its save
+stays on the cartridge and changes there, so a trade is real. Game 2 is
+always a file.
+
+Not in this core: Memories, Sleep, Rewind, Super Game Boy, the link
+port. Saves larger than 32 KiB are not supported.
+
+Based on openfpga-GBC by budude2 and Gameboy_MiSTer.
