@@ -9,12 +9,13 @@ on:
     branches: [main, master, 'claude/**', 'build/**']
     paths: ['src/**', 'pkg/**', 'scripts/**', 'tests/**', '.github/workflows/build.yml']
   workflow_dispatch:
+  workflow_call:   # from the Release workflow
 
 permissions:
   contents: read
 
 concurrency:
-  group: build-${{ github.ref }}
+  group: build-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 env:
@@ -46,7 +47,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { core: gbc, isgbc: 1, seed: 2 }
+          - { core: gbc, isgbc: 1, seed: 5 }
           - { core: gb,  isgbc: 0, seed: 1 }
     steps:
       - uses: actions/checkout@v4
