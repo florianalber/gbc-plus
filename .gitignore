@@ -7,3 +7,4 @@ src/output_files/
 ci_build.sh
 compile.log
 build.rc
+build/

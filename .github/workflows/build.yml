@@ -39,6 +39,8 @@ jobs:
         run: tests/overlay/run.sh
       - name: Fast forward and slow motion pacer
         run: tests/speed/run.sh
+      - name: Cheat engine
+        run: tests/cheats/run.sh
 
   build:
     runs-on: ubuntu-latest

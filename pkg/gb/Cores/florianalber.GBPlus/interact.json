@@ -108,6 +108,44 @@
         ]
       },
       {
+        "name": "Autofire",
+        "id": 1015,
+        "type": "list",
+        "enabled": true,
+        "persist": true,
+        "address": "0xF6000000",
+        "defaultval": 0,
+        "options": [
+          {
+            "name": "Off",
+            "value": 0
+          },
+          {
+            "name": "A",
+            "value": 1
+          },
+          {
+            "name": "B",
+            "value": 2
+          },
+          {
+            "name": "A + B",
+            "value": 3
+          }
+        ]
+      },
+      {
+        "name": "Cheats",
+        "id": 1014,
+        "type": "check",
+        "enabled": true,
+        "persist": true,
+        "address": "0xF5000000",
+        "mask": "0xFFFFFFFE",
+        "defaultval": "0x00000001",
+        "value": "0x00000001"
+      },
+      {
         "name": "Cartridge Mode",
         "id": 1012,
         "type": "list",

@@ -1105,6 +1105,7 @@ always @(posedge clk) begin
 
 		// Output blank pixels if lcd is off.
 		if (~lcd_on) lcd_data_out <= isGBC ? 15'h7FFF : 15'd0;
+		if (~lcd_on) lcd_data_gb_out <= 2'd0;
 	end
 end
 
