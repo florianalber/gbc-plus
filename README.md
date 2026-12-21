@@ -39,6 +39,7 @@ after the whole ROM file name plus `.cht`, for example `Zelda.gbc.cht`. With a c
 other file), pick it in the menu with the data slot **Cheats**; that has to be done again after a
 restart. Every cheat whose `cheatN_enable` is `true` (or that has no `_enable` line) is on; files
 from the libretro database list everything as `false`, so set the ones you want to `true`.
+Up to 32 codes fit.
 
 ```
 cheat0_desc = "Infinite Hearts"
@@ -62,6 +63,7 @@ controller gets X, Y, L, R as A, B, Left, Right of joypad 2, as the SNES does fo
 [Super Awakening](https://github.com/GoodLuckTrying/super-awakening) hack of Link's Awakening. During
 that, X, Y and L+R do not rewind, fast forward or load a Memory.
 
+### Cartridge slot and Memories
 The Pocket keeps Memories made with a physical cartridge only until the core is closed. So every
 Memory made during Play Cartridge (from the menu, by the Pocket's quick save, or by Sleep) also goes into a file of the core's own,
 `/Saves/<gbc|gb>/common/m_<title>_<checksum>.sta` (or the core's folder if the Pocket refuses
@@ -72,6 +74,7 @@ send then). Like every Memory on a cartridge, it does not change the cartridge's
 The cartridge slot has power also when a ROM runs from the SD card, as before budude2's 1.4.0: a rumble
 cartridge works, and so does a link cable that needs 5 V (Game Boy Color cable).
 
+### Always on and buttons
 Always on, without a setting: Rewind, rumble, the copy of a cartridge's save to the SD card, and a quick start: the boot ROM runs silently at full speed behind a black screen, so the game appears after about half a second instead of after the logo. It still sets the colours for Game Boy games on the GBC.
 
 Buttons: Y = Fast Forward, X = Rewind, as in GBA Plus.
@@ -85,15 +88,16 @@ the game's title and the percentage; "SAVE > SD" while the save goes to the SD c
 
 ### Supported
 * Real-Time Clock
-* Fastforward
 * Original Gameboy display modes
 * Super Gameboy Emulation
 * Custom Borders (SGB)
-* Custom Palettes (SGB)
+* Custom Palettes (`.gbp` files, in both cores)
 * Save States and Sleep
 * External Cartridges (ROM copied to memory, save RAM live on the cartridge, backup on the SD card)
 * Fast forward 2x/3x, slow motion 0.5x, rewind
 * Memories of a cartridge kept over a restart ("Load Last Memory")
+* Cheats (Game Genie, GameShark), autofire
+* Tilt for MBC7 games, Super Game Boy extra buttons (GB)
 
 ### Not supported
 * Infrared, Game Boy Printer
