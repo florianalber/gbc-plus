@@ -2,14 +2,19 @@
 
 GBC Plus (`florianalber.GBCPlus`) and GB Plus (`florianalber.GBPlus`) are built from one source.
 
-## Unreleased
+## v1.1.0
 
-- Cheats: Game Genie and GameShark codes from libretro `.cht` files (engine from kroy-the-rabbit's openfpga-GBC-cheats).
+### Both cores
+- Cheats: Game Genie and GameShark codes from libretro `.cht` files, up to 32 codes. Name the file after the ROM plus `.cht` (`Zelda.gbc.cht`) or pick it in the menu, also for a cartridge. The engine comes from kroy-the-rabbit's openfpga-GBC-cheats.
 - Autofire for A, B or both.
-- Tilt for Kirby Tilt 'n' Tumble (MBC7) with the analog stick of a docked controller or the D-pad.
-- GB Plus: Super Game Boy extra buttons X, Y, L, R for games that read them through joypad 2 (Super Awakening).
-- GB Plus: the palette file is remembered (budude2 issue 70).
-- GBC Plus: Game Boy games can use a palette file (menu "GB Game Colors").
+- Tilt for Kirby Tilt 'n' Tumble (MBC7) from the SD card, with the analog stick of a docked controller or the D-pad.
+
+### GBC Plus
+- Game Boy games can use a palette file (`.gbp`): menu "GB Game Colors", then pick the file under "Palette". The file is remembered.
+
+### GB Plus
+- The palette file is remembered after a restart (budude2 issue 70).
+- Super Game Boy extra buttons X, Y, L, R for games that read them through joypad 2 (Super Awakening).
 
 ## v1.0.0
 
