@@ -29,6 +29,13 @@ The menu follows GBA Plus: same names, same order.
 * **GB Game Colors** (GBC): GBC (default) keeps the colours the boot ROM picks for a Game Boy game;
   Palette File shows Game Boy games in the four colours of a `.gbp` file (data slot **Palette**, the
   file is remembered; without one the green of the original Game Boy).
+* **Margin**: Off (default), White, Grey, Black, White + Grey or White + Black. Puts a border around the
+  picture (20 pixels left and right, 18 above and below), as the screen of the original Game Boy has;
+  the picture is shown at 8x instead of 10x. In the two-colour options a white line of one pixel runs
+  next to the picture. For Game Boy games the colours are shades of the palette. A Super Game Boy
+  border takes its place. The margin comes from
+  [GrouchoGlasses42/openfpga-GBC](https://github.com/GrouchoGlasses42/openfpga-GBC), the idea from
+  u/blickblocks.
 * **Autofire**: Off (default), A, B or A + B. A held button is pressed and released every second
   frame of the game (15 times a second at normal speed).
 * **Cheats**: on (default) applies the codes of a loaded cheat file, off switches them all off.
@@ -91,6 +98,7 @@ the game's title and the percentage; "SAVE > SD" while the save goes to the SD c
 * Original Gameboy display modes
 * Super Gameboy Emulation
 * Custom Borders (SGB)
+* Margin around the picture
 * Custom Palettes (`.gbp` files, in both cores)
 * Save States and Sleep
 * External Cartridges (ROM copied to memory, save RAM live on the cartridge, backup on the SD card)

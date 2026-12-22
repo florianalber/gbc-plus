@@ -2,6 +2,11 @@
 
 GBC Plus (`florianalber.GBCPlus`) and GB Plus (`florianalber.GBPlus`) are built from one source.
 
+## Unreleased
+
+### Both cores
+- Margin: a border around the picture, as the screen of the original Game Boy has: White, Grey, Black, White + Grey, White + Black. The picture is then shown at 8x instead of 10x. Off by default. Made by GrouchoGlasses42 (openfpga-GBC fork), after an idea by u/blickblocks.
+
 ## v1.1.0
 
 ### Both cores
