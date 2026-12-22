@@ -27,6 +27,12 @@ module lcd
 	input        sgb_en,
 	input        sgb_freeze,
 
+	// Margin around the 160x144 image (from GrouchoGlasses42/openfpga-GBC): the picture becomes
+	// 200x180, which the Pocket shows at exactly 8x. The Super Game Boy border (sgb_en) wins.
+	// margin_mode[1:0]: 0 = off, 1 = white, 2 = grey, 3 = black
+	// margin_mode[2]:   the ring of pixels that touches the image stays white
+	input  [2:0] margin_mode,
+
 	input        tint,
 	input        inv,
 	input        originalcolors,
@@ -143,6 +149,8 @@ parameter HTOTAL_W = H+HFP_W+HS_W+HBP_W;
 parameter H_BORDER = 9'd48;
 parameter V_BORDER = 9'd40;
 parameter H_START  = 9'd9+H_BORDER;
+parameter H_MARGIN = 9'd20;
+parameter V_MARGIN = 9'd18;
 
 parameter V        = 144; // height of visible area
 parameter VS_START = 37;  // start of vsync
@@ -174,7 +182,7 @@ reg [14:0] vbuffer_outptr;
 //reg vbuffer_out_bank;
 reg [1:0] shadow_buf[160];
 
-reg hb, vb, gb_hb, gb_vb, wait_vbl;
+reg hb, vb, gb_hb, gb_vb, m_hb, m_vb, wait_vbl;
 always @(posedge clk_vid) begin
 	reg [14:0] inptr,inptr1,inptr2;
 	reg old_lcd_off;
@@ -210,6 +218,13 @@ always @(posedge clk_vid) begin
 
 		if(v_cnt == VSTART-V_BORDER)            vb <= 0;
 		if(v_cnt == VSTART+V_BORDER+V-VTOTAL)   vb <= 1;
+
+		// Margin area; like the border it ends after v_cnt has wrapped
+		if(h_cnt == H_START-H_MARGIN)           m_hb <= 0;
+		if(h_cnt == H_START+H_MARGIN+H)         m_hb <= 1;
+
+		if(v_cnt == VSTART-V_MARGIN)            m_vb <= 0;
+		if(v_cnt == VSTART+V_MARGIN+V-VTOTAL)   m_vb <= 1;
 	end
 
 	if(ce_pix) begin
@@ -282,10 +297,22 @@ always @(posedge clk_vid) begin
 		shadow_buf[shptr] <= 2'd0;
 end
 
+// Margin pixels take the place of the image outside the game area and go through the same colour
+// path, so palettes and Color Correction act on them: the shades 0, 1, 3 of a Game Boy, or
+// white, 21/31 grey (the grey of shade 1) and black in colour mode.
+wire       margin_en  = |margin_mode[1:0];
+wire       game_area  = h_cnt >= H_START && h_cnt < H_START+H && v_cnt >= VSTART && v_cnt < VSTART+V;
+wire       ring_area  = h_cnt >= H_START-1 && h_cnt <= H_START+H && v_cnt >= VSTART-1 && v_cnt <= VSTART+V;
+wire       color_mode = isGBC | sgb_pal_en;
+wire [1:0] margin_color = (margin_mode[2] & ring_area) ? 2'd1 : margin_mode[1:0];
+wire [14:0] margin_pixel = (margin_color == 2'd3) ? (color_mode ? 15'h0000 : 15'h0003) :
+                           (margin_color == 2'd2) ? (color_mode ? 15'h56B5 : 15'h0001) :
+                                                    (color_mode ? 15'h7FFF : 15'h0000);
+
 // Current pixel_reg latched at ce_pix_n so it is ready at ce_pix
 reg [14:0] pixel_out;
 always@(posedge clk_vid) begin
-	if (ce_pix_n) pixel_out <= pixel_reg;
+	if (ce_pix_n) pixel_out <= (margin_en & ~sgb_en & ~game_area) ? margin_pixel : pixel_reg;
 end
 
 wire [1:0] pixel = (pixel_out[1:0] ^ {inv,inv}); //invert gb only
@@ -377,8 +404,8 @@ always@(posedge clk_vid) begin
 
 	if (ce_pix) begin
 		// visible area?
-		hbl_l <= sgb_en ? hb : gb_hb;
-		vbl_l <= sgb_en ? vb : gb_vb;
+		hbl_l <= sgb_en ? hb : margin_en ? m_hb : gb_hb;
+		vbl_l <= sgb_en ? vb : margin_en ? m_vb : gb_vb;
 		hbl <= hbl_l;
 		vbl <= vbl_l;
 

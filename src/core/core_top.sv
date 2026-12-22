@@ -458,6 +458,7 @@ always_comb begin
     32'hF5000000: begin bridge_rd_data = int_bridge_read_data;        end
     32'hF6000000: begin bridge_rd_data = int_bridge_read_data;        end
     32'hF7000000: begin bridge_rd_data = int_bridge_read_data;        end
+    32'hF9000000: begin bridge_rd_data = int_bridge_read_data;        end
     default:      begin bridge_rd_data = 0;                           end
   endcase
 end
@@ -471,6 +472,7 @@ reg        mirror_load_req = 0; // menu "Load Last Memory", until mem_mirror is 
 reg        cheats_set    = 1'b1; // Cheats: on = the codes of a loaded .cht file act
 reg  [1:0] autofire_set  = 2'd0; // Autofire: 0 off, 1 A, 2 B, 3 A+B
 reg        gb_colors_set = 1'b0; // GB Game Colors (GBC core): 0 = GBC, 1 = palette file (.gbp)
+reg  [2:0] margin_set    = 3'd0; // Margin: 0 off, 1 white, 2 grey, 3 black, 4 white + grey, 5 white + black
 wire       sgb_extra_74;         // Super Game Boy extra buttons in use: X/Y/L/R belong to the game
 wire       mirror_finished, mirror_on_74;
 wire       lr_both = cont1_key[8] & cont1_key[9];
@@ -495,6 +497,7 @@ always_ff @(posedge clk_74a) begin
       32'hF5000000: begin cheats_set     <= bridge_wr_data[0];                end //! Cheats
       32'hF6000000: begin autofire_set   <= bridge_wr_data[1:0];              end //! Autofire
       32'hF7000000: begin gb_colors_set  <= bridge_wr_data[0];                end //! GB Game Colors
+      32'hF9000000: begin margin_set     <= bridge_wr_data[2:0];              end //! Margin (F8 is the command bridge)
     endcase
   end
 
@@ -506,6 +509,7 @@ always_ff @(posedge clk_74a) begin
       32'hF5000000: begin int_bridge_read_data  <= {31'd0, cheats_set};   end
       32'hF6000000: begin int_bridge_read_data  <= {30'd0, autofire_set}; end
       32'hF7000000: begin int_bridge_read_data  <= {31'd0, gb_colors_set}; end
+      32'hF9000000: begin int_bridge_read_data  <= {29'd0, margin_set};   end
     endcase
   end
 end
@@ -524,6 +528,12 @@ synch_3 #(.WIDTH(32)) s06 (cont3_key,       cont3_key_s,        clk_sys);
 synch_3 #(.WIDTH(32)) s07 (cont4_key,       cont4_key_s,        clk_sys);
 synch_3 #(.WIDTH(32)) s08 (boot_settings,   boot_settings_s,    clk_sys);
 synch_3 #(.WIDTH(32)) s09 (run_settings,    run_settings_s,     clk_sys);
+logic [2:0] margin_set_s;
+synch_3 #(.WIDTH(3))  s09m (margin_set,     margin_set_s,       clk_sys);
+// for lcd.v: [1:0] colour (0 = off), [2] white ring next to the image
+wire  [2:0] margin_mode = margin_set_s == 3'd4 ? 3'b110 :
+                          margin_set_s == 3'd5 ? 3'b111 :
+                          margin_set_s <= 3'd3 ? margin_set_s : 3'd0;
 logic [1:0] ff_speed_set_s;
 synch_3 #(.WIDTH(2))  s09b (ff_speed_set,   ff_speed_set_s,     clk_sys);
 logic cheats_s, gb_colors_s;
@@ -1719,6 +1729,7 @@ lcd lcd
   .sgb_pal_en     ( sgb_pal_en              ),
   .sgb_en         ( sgb_border_en & sgb_en  ),
   .sgb_freeze     ( sgb_lcd_freeze          ),
+  .margin_mode    ( margin_mode             ),
   .unsynced       ( video_unsynced          ),
 
   .clk_vid        ( clk_ram                 ),
@@ -1916,10 +1927,16 @@ assign video_vs           = video_vs_reg;
 wire [7:0] lum;
 assign lum = (21 * video_rgb_reg[23:16] + 72 * video_rgb_reg[15:8] + 7 * video_rgb_reg[7:0]) / 100;
 
+// Scaler slots (video.json): GBC 0 = 160x144, 1 = 200x180 (margin)
+//                            GB  0 = 160x144, 1 = 256x224 (SGB border), 2 = 200x180 (margin)
 always_comb begin
   if(~video_de_reg) begin
     if(sgb_border_en & sgb_en) begin
       video_rgb[23:13] = 1;
+      video_rgb[12:3]  = 0;
+      video_rgb[2:0]   = 0;
+    end else if(|margin_mode[1:0]) begin
+      video_rgb[23:13] = `isgbc ? 11'd1 : 11'd2;
       video_rgb[12:3]  = 0;
       video_rgb[2:0]   = 0;
     end else begin

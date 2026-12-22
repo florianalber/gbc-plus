@@ -108,6 +108,41 @@
         ]
       },
       {
+        "name": "Margin",
+        "id": 1017,
+        "type": "list",
+        "enabled": true,
+        "persist": true,
+        "address": "0xF9000000",
+        "defaultval": 0,
+        "options": [
+          {
+            "name": "Off",
+            "value": 0
+          },
+          {
+            "name": "White",
+            "value": 1
+          },
+          {
+            "name": "Grey",
+            "value": 2
+          },
+          {
+            "name": "Black",
+            "value": 3
+          },
+          {
+            "name": "White + Grey",
+            "value": 4
+          },
+          {
+            "name": "White + Black",
+            "value": 5
+          }
+        ]
+      },
+      {
         "name": "Autofire",
         "id": 1015,
         "type": "list",
