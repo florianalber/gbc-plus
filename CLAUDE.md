@@ -1,0 +1,27 @@
+# GBC Plus / GB Plus
+Game Boy Color and Game Boy cores for the Analogue Pocket (openFPGA), a fork of budude2/openfpga-GBC. Both are built from one source; the macro `isgbc` in `src/core/core_top.sv` selects the core. The default branch is `master`.
+
+# Commands
+- Test tools: `sudo apt-get install -y ghdl iverilog python3-pil`
+- Tests: `for t in rewind cart mirror overlay video speed cheats; do tests/$t/run.sh || break; done` (`rewind`, `cart` and `video` take several minutes; they can run in parallel)
+- Build: push the branch. The `Build` workflow compiles both cores with Quartus and uploads `package-gbc` and `package-gb`. It starts only for changes under `src`, `pkg`, `scripts`, `tests` or in `build.yml`
+
+# Working rules
+- Run Quartus builds and seed sweeps on GitHub Actions.
+- Merge a pull request without asking once its build is green. Pull requests marked as measurement or "do not merge" stay unmerged.
+- Publish a release only when the owner asks for it. First set the same version in both `core.json` files and add a `## vX.Y.Z` section to `CHANGELOG.md`; the `Release` workflow (from `master`) checks both. Until then, changes go under `## Unreleased`.
+- Never describe something as tested on a Pocket unless the owner reported that test.
+- Post nothing (issues, pull requests, comments) in upstream repositories unless the owner asks. Name the source in README, changelog and commit when taking code from another fork.
+- Use the `verify` skill before finishing a change in behaviour.
+
+# Conventions
+- Buttons and the names of shared menu entries match GBA Plus (Y fast forward, X rewind). Features may differ.
+- Do not propose infrared, the Game Boy Printer, "Enable GBA" or frame blending; the owner dropped them.
+- List options in `interact.json` should use the values 0, 1, 2 in menu order, so that `defaultval` means the same as a value and as a position.
+- New settings get an address of their own in `interact.json` and `src/core/core_top.sv`. 0xF0000000 to 0xF7000000 and 0xF9000000 are taken, 0xF8000000 is the command bridge.
+
+# Pitfalls
+- The fitter seed of each core is in the matrix of `.github/workflows/build.yml` and overrides `src/ap_core.qsf`. If one core misses timing, change only that core's seed after trying several on a `build/` branch.
+- RAM blocks are the bottleneck (282 to 285 of 308), not ALMs.
+- Quartus treats a register as constant if it is only ever set and its start value stands only in the port declaration (`output reg x = 1'b0`), and removes the logic behind it. Simulation does not show this. Clear such registers explicitly.
+- Do not change cartridge bus timing by guesswork: two such attempts did not make a reproduction cartridge save and were taken back. Measure first; `tests/probe` holds the measuring ROM.
