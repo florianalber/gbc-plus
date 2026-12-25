@@ -37,6 +37,21 @@ LINE = re.compile(
 TOTAL = re.compile(r"TOTAL codes=(\d+) groups=(\d+) mask=([0-9a-f]+)")
 
 
+DROP = re.compile(r"DROP grp=(\d+)")
+
+
+def held(out: str) -> list[tuple]:
+    """The codes the core holds at the end: those of dropped groups are gone."""
+    codes: list[tuple] = []
+    for line in out.splitlines():
+        if m := LINE.search(line):
+            g, u, a, c, v = m.groups()
+            codes.append((int(g), int(u), int(a, 16), int(c, 16), int(v, 16)))
+        elif m := DROP.search(line):
+            codes = [c for c in codes if c[0] != int(m.group(1))]
+    return codes
+
+
 def compile_tb() -> None:
     os.makedirs(BUILD, exist_ok=True)
     subprocess.run(
@@ -49,8 +64,7 @@ def compile_tb() -> None:
 def rtl(path: str) -> tuple[list[tuple], tuple[int, int, int]]:
     out = subprocess.run([TB, f"+f={path}"], capture_output=True, text=True,
                          check=True).stdout
-    codes = [(int(g), int(u), int(a, 16), int(c, 16), int(v, 16))
-             for g, u, a, c, v in LINE.findall(out)]
+    codes = held(out)
     m = TOTAL.search(out)
     return codes, ((int(m.group(1)), int(m.group(2)), int(m.group(3), 16))
                    if m else (-1, -1, -1))

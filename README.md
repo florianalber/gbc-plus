@@ -42,11 +42,19 @@ The menu follows GBA Plus: same names, same order.
 
 ### Cheats
 Game Genie and GameShark codes from libretro `.cht` files. Put the file next to the ROM and name it
-after the whole ROM file name plus `.cht`, for example `Zelda.gbc.cht`. With a cartridge (or for any
+after the whole ROM file name plus `.cht`, for example `Zelda.gbc.cht`. If there is none, the core
+uses the game's file of Cheat Manager (below). With a cartridge (or for any
 other file), pick it in the menu with the data slot **Cheats**; that has to be done again after a
 restart. Every cheat whose `cheatN_enable` is `true` (or that has no `_enable` line) is on; files
 from the libretro database list everything as `false`, so set the ones you want to `true`.
-Up to 32 codes fit.
+Up to 32 codes can be on.
+
+To switch cheats on the Pocket itself, install
+[Cheat Manager](https://github.com/GuardianSoul/openfpga-CheatManager) and run the plugin
+[Update Cheat Files](https://github.com/GuardianSoul/openfpga-CheatManager-plugin) in Pocket Sync or
+pupdate. Then switch cheats on in Cheat Manager and start the game. The files are in
+`Assets/cheats/common/gbc` (`gb` for GB Plus), named after the ROM without its extension
+(`Zelda.cht` for `Zelda.gbc`). The plugin moves your own `.cht` files from next to the ROMs there.
 
 ```
 cheat0_desc = "Infinite Hearts"

@@ -34,6 +34,14 @@
 // preceding `_code` completed; if that block produced no valid codes, the key
 // is ignored rather than falling through onto the previous cheat.
 //
+// Only `true` and `1` mean on, with or without quotes (RetroArch writes them
+// with). Cheat Manager edits the word in place, and a write that was cut off
+// can leave `tralse`: that is off.
+//
+// GBC Plus: a cheat that is off gives its codes and its group back, so the
+// limits below count only cheats that are on. The lists hold hundreds of cheats
+// with one or two switched on, often far beyond the 32nd code.
+//
 // Recognised tokens (hyphens are cosmetic and ignored):
 //   8 hex digits  TTVVAAAA   GameShark: value VV at address AAAA (little endian),
 //                              TT other than 0x01 restricting it to a WRAM bank
@@ -108,6 +116,11 @@ module cheat_loader #(
   reg        armed_code;   // a `_code =` key was seen; next string holds codes
   reg        armed_desc;
   reg        armed_enable; // a `_enable =` key was seen; next word is its value
+  reg        en_quoted;    // that value stands in quotes
+  reg        en_busy;      // inside that word
+  reg        en_ok;        // it still reads as "true" or "1"
+  reg        en_one;       // it began with "1"
+  reg  [2:0] en_n;         // characters of it so far
   reg        in_str;       // skipping an uninteresting quoted string
   reg        collecting;   // inside a `_code` string
   reg        last_group_ok; // the previous `_code` block produced a group
@@ -123,8 +136,13 @@ module cheat_loader #(
   wire       is_hex   = is_dig | is_upper | is_lower;
   wire       is_alpha = ((ch >= "A") && (ch <= "Z")) || ((ch >= "a") && (ch <= "z"));
   wire       is_alnum = is_alpha | is_dig;
-  // "true"/"1" mean on; anything else ("false", "0") means off.
-  wire       says_on  = (ch == "t") || (ch == "T") || (ch == "1");
+  // the next character of "true" (any case); "1" stands alone
+  wire [7:0] ch_low   = ch | 8'h20;
+  wire       en_next  = !en_one && ((en_n == 3'd1 && ch_low == "r") ||
+                                    (en_n == 3'd2 && ch_low == "u") ||
+                                    (en_n == 3'd3 && ch_low == "e"));
+  wire       en_whole = en_one ? (en_n == 3'd1) : (en_n == 3'd4);
+  wire       en_first = (ch == "t") || (ch == "T") || (ch == "1");
   wire [3:0] nibble   = is_dig   ? (ch - "0")
                       : is_upper ? (ch - "A" + 8'd10)
                                  : (ch - "a" + 8'd10);
@@ -216,6 +234,21 @@ module cheat_loader #(
   // 32-bit word per 75 cycles of clk_74a), so this always completes in time.
   reg [1:0] emit;
 
+  // Takes back the group the last `_code` block completed: bit 108 tells CODES to
+  // drop that group's entries. Its codes were latched many bytes ago.
+  task drop_group;
+    if (last_group_ok) begin
+      code          <= {1'b0, 19'd0, 1'b1, 6'd0, cur_group[4:0] - 5'd1, 97'd0};
+      emit          <= 2'd1;
+      enable_mask[cur_group[4:0] - 5'd1] <= 1'b0;
+      cur_group     <= cur_group - 6'd1;
+      group_count   <= group_count - 6'd1;
+      code_count    <= code_count - last_codes;
+      codes_on      <= codes_on - last_codes;
+      last_group_ok <= 1'b0;
+    end
+  endtask
+
   integer i;
   always @(posedge clk) begin
     if (reset) begin
@@ -229,6 +262,11 @@ module cheat_loader #(
       armed_code     <= 1'b0;
       armed_desc     <= 1'b0;
       armed_enable   <= 1'b0;
+      en_quoted      <= 1'b0;
+      en_busy        <= 1'b0;
+      en_ok          <= 1'b0;
+      en_one         <= 1'b0;
+      en_n           <= 3'd0;
       last_group_ok  <= 1'b0;
       enable_mask    <= 32'd0;
       in_str         <= 1'b0;
@@ -318,13 +356,30 @@ module cheat_loader #(
             desc_col  <= desc_n;
             desc_n    <= desc_n + 5'd1;
           end
+        end else if (en_busy) begin
+          // the rest of an `_enable` value
+          if (is_alnum) begin
+            if (en_ok && !en_next) drop_group;
+            en_ok <= en_ok && en_next;
+            if (en_n != 3'd7) en_n <= en_n + 3'd1;
+          end else begin
+            if (en_ok && !en_whole) drop_group;
+            en_busy <= 1'b0;
+            hist    <= {48'd0, ch};
+          end
+        end else if (armed_enable && is_quote && !en_quoted) begin
+          en_quoted <= 1'b1;
+        end else if (armed_enable && (is_quote || is_nl)) begin
+          drop_group;                    // a key without a value is not "true"
+          armed_enable <= 1'b0;
+          hist         <= 56'd0;
         end else if (armed_enable && is_alnum) begin
           // the value of a `cheatN_enable` key: the first word after it
-          if (last_group_ok && (cur_group != 6'd0) && !says_on
-              && enable_mask[cur_group[4:0] - 5'd1]) begin
-            enable_mask[cur_group[4:0] - 5'd1] <= 1'b0;
-            codes_on <= codes_on - last_codes;
-          end
+          if (!en_first) drop_group;
+          en_ok        <= en_first;
+          en_one       <= (ch == "1");
+          en_n         <= 3'd1;
+          en_busy      <= 1'b1;
           armed_enable <= 1'b0;
           pend_code    <= 1'b0;
           pend_desc    <= 1'b0;
@@ -380,6 +435,7 @@ module cheat_loader #(
             armed_code   <= pend_code;
             armed_desc   <= pend_desc;
             armed_enable <= pend_enable;
+            en_quoted    <= 1'b0;
             pend_code    <= 1'b0;
             pend_desc    <= 1'b0;
             pend_enable  <= 1'b0;

@@ -13,7 +13,6 @@ These cases carry the answer with them, so agreement cannot hide a mistake.
 from __future__ import annotations
 
 import os
-import re
 import subprocess
 import sys
 
@@ -22,8 +21,8 @@ BUILD = os.path.join(ROOT, "build", "sim-cheats")
 TB = os.path.join(BUILD, "tb_fixtures")
 FIX = os.path.join(ROOT, "tests", "cheats", "fixtures")
 
-LINE = re.compile(
-    r"CODE grp=(\d+) usecmp=(\d+) addr=([0-9a-f]+) cmp=([0-9a-f]+) val=([0-9a-f]+)")
+sys.path.insert(0, os.path.join(ROOT, "tests", "cheats"))
+from run import held  # noqa: E402
 
 # path -> [(group, addr, value)], exactly what the core must end up holding
 CASES = {
@@ -31,8 +30,14 @@ CASES = {
     "freetext.cht":      [(0, 0xC6AA, 0x40)],
     # keys whose names merely contain _code / _desc as substrings
     "substring_key.cht": [(0, 0xC6AA, 0x0C)],
-    # descriptions made entirely of words that parse as Game Genie codes
-    "hexy_desc.cht":     [(0, 0xC6B0, 0x32), (1, 0xC6A5, 0x99)],
+    # descriptions made entirely of words that parse as Game Genie codes; the second is off
+    "hexy_desc.cht":     [(0, 0xC6B0, 0x32)],
+    # 40 cheats, only the 40th on: the ones that are off must not use up the 32 codes
+    "late.cht":          [(0, 0xC127, 0x27)],
+    # how the value may be written: true, 1, TRUE and "true" are on; a key without a
+    # value, "false", tralse (a write that was cut off), 10 and tru are off
+    "enable_words.cht":  [(0, 0xC001, 1), (1, 0xC002, 2), (2, 0xC003, 3), (3, 0xC004, 4),
+                          (4, 0xC00B, 0x0B)],
     # two codes whose delimiters are adjacent, no gap for the emit handshake
     "backtoback.cht":    None,      # covered by its own testbench, shape only
 }
@@ -49,8 +54,7 @@ def compile_tb() -> None:
 def run(path: str) -> list[tuple[int, int, int]]:
     out = subprocess.run([TB, f"+f={path}"], capture_output=True, text=True,
                          check=True).stdout
-    return [(int(g), int(a, 16), int(v, 16))
-            for g, _u, a, _c, v in LINE.findall(out)]
+    return [(g, a, v) for g, _u, a, _c, v in held(out)]
 
 
 def main() -> int:

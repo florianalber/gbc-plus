@@ -305,10 +305,11 @@ wire            osnotify_adapter_play;
 // synchronous to clk_74a
 
 // driven by cart_backup (SD backup of a physical cartridge's save) and mem_mirror
-// (Memories of a physical cartridge); cart_backup only runs at the start of Play Cartridge
+// (Memories of a physical cartridge); cart_backup only runs at the start of Play Cartridge.
+// cheat_file (Cheat Manager's file of the game) only runs for a game from the SD card
 wire            target_dataslot_read;
 wire            target_dataslot_write;
-wire            target_dataslot_getfile = 1'b0;
+wire            target_dataslot_getfile;
 wire            target_dataslot_openfile;
 
 wire            target_dataslot_ack;        
@@ -321,8 +322,11 @@ wire    [31:0]  target_dataslot_bridgeaddr;
 wire    [31:0]  target_dataslot_length;
 
 wire            backup_sel;   // cart_backup has the target commands, else mem_mirror
-wire    [31:0]  target_buffer_param_struct = backup_sel ? 32'h30000000 : 32'h60000000; // "open file" structs
-wire    [31:0]  target_buffer_resp_struct  = 32'h30000000; // unused
+wire            cf_active;    // cheat_file has them
+wire    [31:0]  target_buffer_param_struct = cf_active  ? 32'h68000000 :                // "open file" structs
+                                             backup_sel ? 32'h30000000 : 32'h60000000;
+wire    [31:0]  target_buffer_resp_struct  = 32'h68000000; // "get filename" struct
+wire    [31:0]  cf_struct_data;
 wire    [31:0]  backup_rd_data, mirror_rd_data, mirror_struct_data;
     
 // bridge data slot access
@@ -450,6 +454,7 @@ always_comb begin
     32'h3xxxxxxx: begin bridge_rd_data = backup_rd_data;              end
     32'h4xxxxxxx: begin bridge_rd_data = save_state_bridge_read_data; end
     32'h5xxxxxxx: begin bridge_rd_data = mirror_rd_data;              end
+    32'h68xxxxxx: begin bridge_rd_data = cf_struct_data;              end
     32'h6xxxxxxx: begin bridge_rd_data = mirror_struct_data;          end
     32'hF8xxxxxx: begin bridge_rd_data = cmd_bridge_rd_data;          end
     32'hF1000000: begin bridge_rd_data = int_bridge_read_data;        end
@@ -927,7 +932,8 @@ end
 
 ///////////////////////////// Cheats /////////////////////////////////
 // Data slot 7 streams a libretro .cht file (next to the ROM, named <rom file>.cht, or picked
-// in the menu) to 0x7xxxxxxx. cheat_loader parses it byte by byte and hands each Game Genie /
+// in the menu) to 0x7xxxxxxx; without one, cheat_file fetches the game's file of Cheat Manager
+// to the same place. cheat_loader parses it byte by byte and hands each Game Genie /
 // GameShark code to the cheat engine in gb.v (cheatcodes.sv, cheat_poker.sv). The three
 // modules come from kroy-the-rabbit/openfpga-GBC-cheats (GPL-3.0-or-later); its on-screen
 // list and per-cheat menu switches are left out: menu "Cheats" switches all codes the file
@@ -951,17 +957,24 @@ data_loader #(
   .write_data           ( cheat_dout            )
 );
 
-// A new cheat file, a new ROM (or cartridge copy) and a core reset clear the codes.
-reg cheat_req_tgl = 0;
-always_ff @(posedge clk_74a) if (dataslot_requestwrite && dataslot_requestwrite_id == 16'd7) cheat_req_tgl <= ~cheat_req_tgl;
+// A new cheat file and a new ROM (or cartridge copy) clear the codes. The Pocket loads all data
+// slots before Reset Exit, so reset_n must not hold the parser in reset: it would swallow the
+// file next to the ROM.
+// The request is high for two clocks: toggle once, on its edge, or the toggle takes itself back.
+reg cheat_req_tgl = 0, cheat_req_74 = 0;
+always_ff @(posedge clk_74a) begin
+  cheat_req_74 <= dataslot_requestwrite;
+  if (dataslot_requestwrite && !cheat_req_74 && dataslot_requestwrite_id == 16'd7) cheat_req_tgl <= ~cheat_req_tgl;
+end
 logic cheat_req_s;
 synch_3 s_cheat_req (cheat_req_tgl, cheat_req_s, clk_sys);
-reg cheat_req_d = 0, cart_dl_d = 0;
+reg cheat_req_d = 0, cart_dl_d = 0, cheat_por = 1;
 always_ff @(posedge clk_sys) begin
   cheat_req_d <= cheat_req_s;
   cart_dl_d   <= cart_download;
+  cheat_por   <= ~pll_core_locked_s;
 end
-wire gg_reset = ~reset_n_s | (cheat_req_s ^ cheat_req_d) | (cart_download & ~cart_dl_d);
+wire gg_reset = cheat_por | (cheat_req_s ^ cheat_req_d) | (cart_download & ~cart_dl_d);
 
 wire [128:0] gg_code;
 wire [31:0]  cheat_enable;
@@ -1294,7 +1307,7 @@ mem_mirror #(.PATH0(MIRROR_PATH0), .PATH1(BACKUP_PREFIX)) mem_mirror
 
   .save           ( mirror_ready_74 & ~backup_req_74 ),
   .save_bytes     ( mirror_bytes_74            ),
-  .load           ( mirror_load_req & ~backup_req_74 ),
+  .load           ( mirror_load_req & mirror_on_74 & ~backup_req_74 ),
   .load_bytes     ( mirror_size_74             ),
   .title          ( cart_title                 ),
   .checksum       ( cart_checksum              ),
@@ -1317,12 +1330,55 @@ mem_mirror #(.PATH0(MIRROR_PATH0), .PATH1(BACKUP_PREFIX)) mem_mirror
   .cmd_length     ( mm_len                     )
 );
 
-assign target_dataslot_openfile   = backup_sel ? cb_open  : mm_open;
-assign target_dataslot_write      = backup_sel ? cb_write : mm_write;
-assign target_dataslot_read       = backup_sel ? 1'b0     : mm_read;
-assign target_dataslot_id         = backup_sel ? cb_id    : mm_id;
-assign target_dataslot_bridgeaddr = backup_sel ? cb_baddr : mm_baddr;
-assign target_dataslot_length     = backup_sel ? cb_len   : mm_len;
+// Cheat Manager keeps the cheats of a game in Assets/cheats/common/<gbc|gb>/<game>.cht. When a
+// game file came without a cheat file next to it, look there; the game is already starting then.
+localparam CHEAT_PREFIX = `isgbc ? "/Assets/cheats/common/gbc/" : "/Assets/cheats/common/gb/";
+
+reg  cheat_look = 0, cf_active_d = 0;
+always_ff @(posedge clk_74a) begin
+  cf_active_d <= cf_active;
+  if (dataslot_requestwrite && dataslot_requestwrite_id == 16'd1) cheat_look <= 1;
+  else if (osnotify_adapter_play || (cf_active && !cf_active_d) ||
+           (dataslot_requestwrite && dataslot_requestwrite_id == 16'd7 && dataslot_requestwrite_size != 0))
+    cheat_look <= 0;
+end
+
+wire        cf_getfile, cf_open, cf_read;
+wire [15:0] cf_id;
+wire [31:0] cf_baddr, cf_len;
+
+cheat_file #(.PREFIX(CHEAT_PREFIX)) cheat_file
+(
+  .clk            ( clk_74a                    ),
+
+  .start          ( cheat_look & dataslot_allcomplete & reset_n ),
+  .finished       (                            ),
+  .found          (                            ),
+  .active         ( cf_active                  ),
+
+  .bridge_addr    ( bridge_addr                ),
+  .bridge_wr      ( bridge_wr                  ),
+  .bridge_wr_data ( bridge_wr_data             ),
+  .bridge_rd      ( bridge_rd                  ),
+  .bridge_rd_data ( cf_struct_data             ),
+
+  .cmd_getfile    ( cf_getfile                 ),
+  .cmd_open       ( cf_open                    ),
+  .cmd_read       ( cf_read                    ),
+  .cmd_done       ( target_dataslot_done       ),
+  .cmd_err        ( target_dataslot_err        ),
+  .cmd_id         ( cf_id                      ),
+  .cmd_bridgeaddr ( cf_baddr                   ),
+  .cmd_length     ( cf_len                     )
+);
+
+assign target_dataslot_getfile    = cf_getfile;
+assign target_dataslot_openfile   = cf_active ? cf_open  : backup_sel ? cb_open  : mm_open;
+assign target_dataslot_write      = cf_active ? 1'b0     : backup_sel ? cb_write : mm_write;
+assign target_dataslot_read       = cf_active ? cf_read  : backup_sel ? 1'b0     : mm_read;
+assign target_dataslot_id         = cf_active ? cf_id    : backup_sel ? cb_id    : mm_id;
+assign target_dataslot_bridgeaddr = cf_active ? cf_baddr : backup_sel ? cb_baddr : mm_baddr;
+assign target_dataslot_length     = cf_active ? cf_len   : backup_sel ? cb_len   : mm_len;
 
 // the copy in PSRAM, read by the Pocket at 0x5xxxxxxx
 data_unloader #(

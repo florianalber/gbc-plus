@@ -16,6 +16,8 @@
 //   code[102]    GameShark, i.e. a RAM write rather than a ROM patch
 //   code[106:103] work RAM bank the code names, if any
 //   code[107]    that bank field is meaningful (GameShark TT other than 0x01)
+//   code[108]    not a code: drop the entries of this group, the last one loaded
+//                (GBC Plus: a cheat that turns out to be off frees its entries)
 
 module CODES(
 	input  clk,        // Best to not make it too high speed for timing reasons
@@ -145,19 +147,33 @@ end
 assign available = |next_index;
 assign entry_count = next_index[5:0];
 
+wire code_drop = code[108];
+reg  [INDEX_SIZE:0]   group_first;   // first entry of the last group loaded
+reg  [GROUP_SIZE-1:0] last_group;
+
 reg code_change;
 always_ff @(posedge clk) begin
 	int x;
 	if (reset) begin
 		next_index <= 0;
+		group_first <= 0;
+		last_group <= 0;
 		code_change <= 0;
 		for (x = 0; x < MAX_CODES; x = x + 1) codes[x] <= '0;
 	end else begin
 		code_change <= code[128];
-		if (code[128] && ~code_change && (found_dup || next_index < MAX_CODES)) begin // detect posedge
+		if (code[128] && ~code_change && code_drop) begin
+			for (x = 0; x < MAX_CODES; x = x + 1)
+				if (entry_group[x] == code_group) codes[x] <= '0;
+			if (last_group == code_group) next_index <= group_first;
+		end else if (code[128] && ~code_change && (found_dup || next_index < MAX_CODES)) begin // detect posedge
 			// replace it enabled if it has the same address, otherwise, add a new code
 			codes[index] <= {1'b1, code_trimmed};
-			if (~found_dup) next_index <= next_index + 1'b1;
+			if (~found_dup) begin
+				next_index <= next_index + 1'b1;
+				last_group <= code_group;
+				if (next_index == 0 || code_group != last_group) group_first <= next_index;
+			end
 		end
 	end
 end

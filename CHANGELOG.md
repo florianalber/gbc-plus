@@ -5,6 +5,11 @@ GBC Plus (`florianalber.GBCPlus`) and GB Plus (`florianalber.GBPlus`) are built 
 ## Unreleased
 
 ### Both cores
+- [Cheat Manager](https://github.com/GuardianSoul/openfpga-CheatManager) by GuardianSoul: switch cheats on and off on the Pocket. If there is no cheat file next to the ROM, the core opens the one in `Assets/cheats/common/gbc` (`gb` for GB Plus).
+- Cheats that are off no longer count towards the 32 codes, so long lists work too.
+- Fixed: the core discarded a cheat file next to the ROM while it was starting; only a file picked in the menu worked.
+- Fixed: picking another cheat file while playing did not reliably clear the codes of the one before.
+- Fixed: `_enable = "false"` in quotes counted as on.
 - Margin: a border around the picture, as the screen of the original Game Boy has: White, Grey, Black, White + Grey, White + Black. The picture is then shown at 8x instead of 10x. Off by default. Made by GrouchoGlasses42 (openfpga-GBC fork), after an idea by u/blickblocks.
 
 ## v1.1.0
