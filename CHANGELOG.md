@@ -2,7 +2,7 @@
 
 GBC Plus (`florianalber.GBCPlus`) and GB Plus (`florianalber.GBPlus`) are built from one source.
 
-## Unreleased
+## v1.2.0
 
 ### Both cores
 - [Cheat Manager](https://github.com/GuardianSoul/openfpga-CheatManager) by GuardianSoul: switch cheats on and off on the Pocket. If there is no cheat file next to the ROM, the core opens the one in `Assets/cheats/common/gbc` (`gb` for GB Plus).
