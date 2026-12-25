@@ -8,7 +8,7 @@ module tb_fast;
   integer fd, c, n=0;
   reg prev=0;
   always #5 clk=~clk;
-  cheat_loader dut(.clk(clk),.reset(reset),.wr(wr),.data(data),.code(code),
+  cheat_loader dut(.clk(clk),.reset(reset),.wr(wr),.data(data),.need_enable(1'b0),.code(code),
                    .enable_mask(enable_mask),.code_count(code_count),
                    .group_count(group_count),.byte_count(byte_count));
   always @(posedge clk) begin

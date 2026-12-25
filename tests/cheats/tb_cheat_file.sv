@@ -23,7 +23,7 @@ module tb_cheat_file;
   wire [31:0] rdata = (addr[31:24] == 8'h68) ? st_q : cmd_q;
 
   reg         start = 0;
-  wire        finished, found, active, getfile, open, read, done;
+  wire        finished, found, opened, active, getfile, open, read, done;
   wire [2:0]  err;
   wire [15:0] id;
   wire [31:0] baddr, len;
@@ -45,7 +45,7 @@ module tb_cheat_file;
 
   // padded like in core_top, where ?: picks between two strings of different length
   cheat_file #(.PREFIX(0 ? "/Assets/cheats/common/gbc/" : "/Assets/cheats/common/gb/"), .TIMEOUT_BITS(18)) dut (
-    .clk(clk), .start(start), .finished(finished), .found(found), .active(active),
+    .clk(clk), .start(start), .finished(finished), .found(found), .opened(opened), .active(active),
     .bridge_addr(addr), .bridge_wr(wr), .bridge_wr_data(wdata), .bridge_rd(rd), .bridge_rd_data(st_q),
     .cmd_getfile(getfile), .cmd_open(open), .cmd_read(read), .cmd_done(done), .cmd_err(err),
     .cmd_id(id), .cmd_bridgeaddr(baddr), .cmd_length(len));
@@ -55,10 +55,12 @@ module tb_cheat_file;
   reg  [7:0]   pdata = 0;
   wire [31:0]  mask;
   wire [5:0]   codes;
-  cheat_loader parser (.clk(clk), .reset(preset), .wr(pwr), .data(pdata), .enable_mask(mask), .code_count(codes));
+  cheat_loader parser (.clk(clk), .reset(preset), .wr(pwr), .data(pdata), .need_enable(1'b1), .enable_mask(mask), .code_count(codes));
 
-  integer fails = 0, gets = 0, opens = 0, reads = 0, i, ends = 0;
+  integer fails = 0, gets = 0, opens = 0, reads = 0, i, ends = 0, openeds = 0;
   always @(posedge clk) if (finished) ends = ends + 1;
+  // must come before the data: it clears the codes of a file next to the game
+  always @(posedge clk) if (opened) begin openeds = openeds + 1; if (reads != 0) begin $display("FAIL opened after the read"); fails = fails + 1; end end
 
   task check(input ok, input [8*70-1:0] what);
     if (ok) $display("ok   %0s", what);
@@ -139,7 +141,7 @@ module tb_cheat_file;
 
   task go(input [8*256-1:0] g, input [8*256-1:0] w);
     begin
-      game = g; want = w; gets = 0; opens = 0; reads = 0; ends = 0; path_ok = 0;
+      game = g; want = w; gets = 0; opens = 0; reads = 0; ends = 0; openeds = 0; path_ok = 0;
       preset = 1; repeat (3) @(negedge clk); preset = 0;
       start = 1; wait (active); @(negedge clk); start = 0;
       while (active) pocket;
@@ -157,7 +159,7 @@ module tb_cheat_file;
 
     go("/Assets/gb/common/Zelda (USA).gb", "/Assets/cheats/common/gb/Zelda (USA).cht");
     check(path_ok, "path of the cheat file, then zeros");
-    check(gets == 1 && opens == 1 && reads == 1 && found && ends == 1, "name, open, read, once each");
+    check(gets == 1 && opens == 1 && reads == 1 && openeds == 1 && found && ends == 1, "name, open, read, once each");
     check(mask == 32'd1 && codes == 1, "the parser holds the cheat that is on");
 
     go("/Assets/gb/common/A.B/Dr. Mario (World) (Rev 1).gb", "/Assets/cheats/common/gb/Dr. Mario (World) (Rev 1).cht");
@@ -169,7 +171,7 @@ module tb_cheat_file;
 
     exists = 0;
     go("/Assets/gb/common/Tetris (World).gb", "/Assets/cheats/common/gb/Tetris (World).cht");
-    check(path_ok && opens == 1 && reads == 0 && !found && ends == 1, "no cheat file: nothing is read");
+    check(path_ok && opens == 1 && reads == 0 && openeds == 0 && !found && ends == 1, "no cheat file: nothing is read, nothing cleared");
     exists = 1;
 
     // 25 characters of prefix, 4 of ".cht" and the zero leave 226 for the name

@@ -2,6 +2,12 @@
 
 GBC Plus (`florianalber.GBCPlus`) and GB Plus (`florianalber.GBPlus`) are built from one source.
 
+## Unreleased
+
+### Both cores
+- Cheat Manager: its file in `Assets/cheats` now goes before a cheat file next to the ROM, so switching a cheat always has an effect.
+- Cheat Manager: a cheat without an `_enable` line is off in its files, as Cheat Manager shows it. In a file next to the ROM or picked in the menu it stays on.
+
 ## v1.2.0
 
 ### Both cores

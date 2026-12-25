@@ -13,6 +13,7 @@ These cases carry the answer with them, so agreement cannot hide a mistake.
 from __future__ import annotations
 
 import os
+import re
 import subprocess
 import sys
 
@@ -38,8 +39,17 @@ CASES = {
     # value, "false", tralse (a write that was cut off), 10 and tru are off
     "enable_words.cht":  [(0, 0xC001, 1), (1, 0xC002, 2), (2, 0xC003, 3), (3, 0xC004, 4),
                           (4, 0xC00B, 0x0B)],
+    # cheats without an `_enable` line, also as the last one: on next to the ROM
+    "no_enable.cht":     [(0, 0xC001, 1), (1, 0xC002, 2), (2, 0xC003, 3), (3, 0xC005, 5), (4, 0xC006, 6)],
     # two codes whose delimiters are adjacent, no gap for the emit handshake
     "backtoback.cht":    None,      # covered by its own testbench, shape only
+}
+
+# the same for a file of Cheat Manager, where a cheat without `_enable` is off
+MANAGED = {
+    "no_enable.cht":     [(0, 0xC002, 2), (1, 0xC005, 5)],
+    "enable_words.cht":  CASES["enable_words.cht"],
+    "late.cht":          CASES["late.cht"],
 }
 
 
@@ -51,26 +61,28 @@ def compile_tb() -> None:
          os.path.join(ROOT, "src", "gb", "cheat_loader.sv")], check=True)
 
 
-def run(path: str) -> list[tuple[int, int, int]]:
-    out = subprocess.run([TB, f"+f={path}"], capture_output=True, text=True,
+def run(path: str, need: bool) -> list[tuple[int, int, int]]:
+    out = subprocess.run([TB, f"+f={path}"] + (["+need_enable"] if need else []), capture_output=True, text=True,
                          check=True).stdout
-    return [(g, a, v) for g, _u, a, _c, v in held(out)]
+    mask = int(re.search(r"mask=([0-9a-f]+)", out).group(1), 16)
+    return [(g, a, v) for g, _u, a, _c, v in held(out) if mask >> g & 1]
 
 
 def main() -> int:
     compile_tb()
     bad = 0
-    for name, want in CASES.items():
+    todo = [(n, w, False) for n, w in CASES.items()] + [(n, w, True) for n, w in MANAGED.items()]
+    for name, want, need in todo:
         if want is None:
             continue
-        got = run(os.path.join(FIX, name))
+        got = run(os.path.join(FIX, name), need)
         ok = got == want
         bad += not ok
-        print(f"{'ok  ' if ok else 'FAIL'} {name}")
+        print(f"{'ok  ' if ok else 'FAIL'} {name}{' (Cheat Manager)' if need else ''}")
         if not ok:
             print(f"       expected {[(g, hex(a), hex(v)) for g, a, v in want]}")
             print(f"       got      {[(g, hex(a), hex(v)) for g, a, v in got]}")
-    n = sum(1 for v in CASES.values() if v is not None)
+    n = sum(1 for _, w, _ in todo if w is not None)
     print(f"\n{n - bad}/{n} adversarial cases behave as specified")
     return 1 if bad else 0
 

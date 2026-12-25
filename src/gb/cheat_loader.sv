@@ -34,6 +34,10 @@
 // preceding `_code` completed; if that block produced no valid codes, the key
 // is ignored rather than falling through onto the previous cheat.
 //
+// With `need_enable` (files of Cheat Manager, which shows such a cheat as off) a
+// group with no enable key is off instead: it waits with its mask bit at 0 and is
+// given back when the next `_code` begins.
+//
 // Only `true` and `1` mean on, with or without quotes (RetroArch writes them
 // with). Cheat Manager edits the word in place, and a write that was cut off
 // can leave `tralse`: that is off.
@@ -66,6 +70,7 @@ module cheat_loader #(
 
     input  wire         wr,         // byte strobe from data_loader
     input  wire [7:0]   data,
+    input  wire         need_enable, // a cheat is on only with `_enable = true`; steady during a file
 
     output reg  [128:0] code,        // to CODES; bit 128 latches on its rising edge
     output reg  [31:0]  enable_mask, // per-group on/off, read from the file
@@ -124,6 +129,7 @@ module cheat_loader #(
   reg        in_str;       // skipping an uninteresting quoted string
   reg        collecting;   // inside a `_code` string
   reg        last_group_ok; // the previous `_code` block produced a group
+  reg        last_on;       // and that group is on so far
 
   wire [7:0] ch      = data;
   wire       is_quote = (ch == 8'h22);
@@ -249,6 +255,14 @@ module cheat_loader #(
     end
   endtask
 
+  // the last group's `_enable` reads "true" or "1"
+  task turn_on;
+    if (last_group_ok) begin
+      enable_mask[cur_group[4:0] - 5'd1] <= 1'b1;
+      last_on <= 1'b1;
+    end
+  endtask
+
   integer i;
   always @(posedge clk) begin
     if (reset) begin
@@ -267,6 +281,7 @@ module cheat_loader #(
       en_ok          <= 1'b0;
       en_one         <= 1'b0;
       en_n           <= 3'd0;
+      last_on        <= 1'b0;
       last_group_ok  <= 1'b0;
       enable_mask    <= 32'd0;
       in_str         <= 1'b0;
@@ -329,7 +344,8 @@ module cheat_loader #(
             if (is_quote || is_nl) begin      // end of value, or unterminated
               collecting <= 1'b0;
               if (group_has_code || (tok_ok && room)) begin
-                enable_mask[cur_group[4:0]] <= 1'b1;  // on unless _enable says otherwise
+                enable_mask[cur_group[4:0]] <= !need_enable;  // on unless _enable says otherwise
+                last_on       <= !need_enable;
                 last_group_ok <= 1'b1;
                 cur_group     <= cur_group + 6'd1;
                 group_count   <= group_count + 6'd1;
@@ -360,6 +376,7 @@ module cheat_loader #(
           // the rest of an `_enable` value
           if (is_alnum) begin
             if (en_ok && !en_next) drop_group;
+            else if (en_ok && en_n == 3'd3) turn_on;      // "true"
             en_ok <= en_ok && en_next;
             if (en_n != 3'd7) en_n <= en_n + 3'd1;
           end else begin
@@ -376,6 +393,7 @@ module cheat_loader #(
         end else if (armed_enable && is_alnum) begin
           // the value of a `cheatN_enable` key: the first word after it
           if (!en_first) drop_group;
+          else if (ch == "1") turn_on;
           en_ok        <= en_first;
           en_one       <= (ch == "1");
           en_n         <= 3'd1;
@@ -394,6 +412,7 @@ module cheat_loader #(
           pend_enable  <= 1'b0;
           hist         <= 56'd0;
           if (armed_code) begin
+            if (!last_on) drop_group;    // the cheat before had no `_enable`
             collecting     <= 1'b1;
             tok_len        <= 4'd0;
             tok_ovf        <= 1'b0;

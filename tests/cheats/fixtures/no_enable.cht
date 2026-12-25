@@ -1,0 +1,18 @@
+cheat1_desc = "Case 1"
+cheat1_code = "010101C0"
+
+cheat2_desc = "Case 2"
+cheat2_code = "010202C0"
+cheat2_enable = true
+cheat3_desc = "Case 3"
+cheat3_code = "010303C0"
+
+cheat4_desc = "Case 4"
+cheat4_code = "010404C0"
+cheat4_enable = false
+cheat5_desc = "Case 5"
+cheat5_code = "010505C0"
+cheat5_enable = 1
+cheat6_desc = "Case 6"
+cheat6_code = "010606C0"
+
