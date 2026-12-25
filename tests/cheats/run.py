@@ -61,8 +61,8 @@ def compile_tb() -> None:
         check=True)
 
 
-def rtl(path: str) -> tuple[list[tuple], tuple[int, int, int]]:
-    out = subprocess.run([TB, f"+f={path}"], capture_output=True, text=True,
+def rtl(path: str, need: bool) -> tuple[list[tuple], tuple[int, int, int]]:
+    out = subprocess.run([TB, f"+f={path}"] + (["+need_enable"] if need else []), capture_output=True, text=True,
                          check=True).stdout
     codes = held(out)
     m = TOTAL.search(out)
@@ -70,8 +70,8 @@ def rtl(path: str) -> tuple[list[tuple], tuple[int, int, int]]:
                    if m else (-1, -1, -1))
 
 
-def model(path: str) -> tuple[list[tuple], tuple[int, int, int]]:
-    groups = chtparse.parse(open(path, "rb").read())
+def model(path: str, need: bool) -> tuple[list[tuple], tuple[int, int, int]]:
+    groups = chtparse.parse(open(path, "rb").read(), need_enable=need)
     codes = [(g.index, 1 if c.compare is not None else 0, c.address,
               c.compare or 0, c.value)
              for g in groups for c in g.codes]
@@ -79,9 +79,17 @@ def model(path: str) -> tuple[list[tuple], tuple[int, int, int]]:
 
 
 def check(path: str) -> tuple[str, str | None]:
+    for need in (False, True):                  # next to the ROM, from Cheat Manager
+        _, err = check_one(path, need)
+        if err:
+            return path, f"need_enable={need}: {err}"
+    return path, None
+
+
+def check_one(path: str, need: bool) -> tuple[str, str | None]:
     try:
-        rc, rt = rtl(path)
-        mc, mt = model(path)
+        rc, rt = rtl(path, need)
+        mc, mt = model(path, need)
     except Exception as e:                      # noqa: BLE001
         return path, f"error: {e}"
     if rc != mc:

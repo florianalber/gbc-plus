@@ -62,7 +62,7 @@ class Group:
     index: int
     codes: list[Cheat] = field(default_factory=list)
     desc: Optional[str] = None
-    enabled: bool = True      # always, for the core: a cheat that is off is dropped
+    enabled: bool = True      # off only while a file that needs `_enable` has not said so
 
 
 def decode_token(tok: str) -> Optional[Cheat]:
@@ -82,7 +82,7 @@ def decode_token(tok: str) -> Optional[Cheat]:
 
 
 def parse(data: bytes, max_codes: int = MAX_CODES,
-          max_groups: int = MAX_GROUPS) -> list[Group]:
+          max_groups: int = MAX_GROUPS, need_enable: bool = False) -> list[Group]:
     """Byte-for-byte model of src/gb/cheat_loader.sv.
 
     Written as the same flat state machine as the RTL (rolling 7-byte keyword
@@ -93,6 +93,8 @@ def parse(data: bytes, max_codes: int = MAX_CODES,
     the RTL. Raise them to read a file as a library rather than as something the
     core is about to run: a libretro file can hold hundreds of cheats, and
     stopping at 32 codes hides the rest from anyone choosing between them.
+
+    need_enable is for files of Cheat Manager: a cheat without `_enable` is off.
     """
     groups: list[Group] = []
     hist = b""
@@ -148,6 +150,7 @@ def parse(data: bytes, max_codes: int = MAX_CODES,
                     if group_has_code:
                         assert cur is not None
                         cur.desc = last_desc
+                        cur.enabled = not need_enable
                         groups.append(cur)
                         cur_group += 1
                         group_count += 1
@@ -170,6 +173,8 @@ def parse(data: bytes, max_codes: int = MAX_CODES,
                 en_word += ch
                 if en_word != "1" and not "true".startswith(en_word.lower()):
                     drop()
+                elif en_word.lower() == "true" and last_group_ok:
+                    groups[-1].enabled = True
             else:
                 if en_word.lower() not in ("true", "1"):
                     drop()
@@ -185,6 +190,8 @@ def parse(data: bytes, max_codes: int = MAX_CODES,
             # the value of a `cheatN_enable` key: the first word after it
             if ch not in ("t", "T", "1"):
                 drop()
+            elif ch == "1" and last_group_ok:
+                groups[-1].enabled = True
             en_word = ch
             armed_enable = False
             pend_code = pend_desc = pend_enable = False
@@ -193,6 +200,8 @@ def parse(data: bytes, max_codes: int = MAX_CODES,
             hist = b""
             pend_code = pend_desc = pend_enable = False
             if armed_code:
+                if last_group_ok and not groups[-1].enabled:
+                    drop()               # the cheat before had no `_enable`
                 collecting = True
                 tok, tok_ovf = "", False
                 group_has_code = False

@@ -17,6 +17,7 @@ module tb;
   reg         wr = 0;
   reg  [7:0]  data = 8'd0;
 
+  reg          need_enable = 0;   // +need_enable: a file of Cheat Manager
   wire [128:0] code;
   wire [31:0]  enable_mask;
   wire [5:0]   code_count, group_count;
@@ -32,6 +33,7 @@ module tb;
       .reset      (reset),
       .wr         (wr),
       .data       (data),
+      .need_enable(need_enable),
       .code       (code),
       .enable_mask(enable_mask),
       .code_count (code_count),
@@ -63,6 +65,7 @@ module tb;
       $finish;
     end
 
+    need_enable = $test$plusargs("need_enable");
     repeat (4) @(posedge clk);
     reset <= 1'b0;
     @(posedge clk);

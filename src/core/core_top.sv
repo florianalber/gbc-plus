@@ -932,8 +932,8 @@ end
 
 ///////////////////////////// Cheats /////////////////////////////////
 // Data slot 7 streams a libretro .cht file (next to the ROM, named <rom file>.cht, or picked
-// in the menu) to 0x7xxxxxxx; without one, cheat_file fetches the game's file of Cheat Manager
-// to the same place. cheat_loader parses it byte by byte and hands each Game Genie /
+// in the menu) to 0x7xxxxxxx. If Cheat Manager has a file for the game, cheat_file fetches it to
+// the same place and it replaces the one next to the ROM. cheat_loader parses it byte by byte and hands each Game Genie /
 // GameShark code to the cheat engine in gb.v (cheatcodes.sv, cheat_poker.sv). The three
 // modules come from kroy-the-rabbit/openfpga-GBC-cheats (GPL-3.0-or-later); its on-screen
 // list and per-cheat menu switches are left out: menu "Cheats" switches all codes the file
@@ -961,13 +961,25 @@ data_loader #(
 // slots before Reset Exit, so reset_n must not hold the parser in reset: it would swallow the
 // file next to the ROM.
 // The request is high for two clocks: toggle once, on its edge, or the toggle takes itself back.
-reg cheat_req_tgl = 0, cheat_req_74 = 0;
+wire cf_opened;                 // Cheat Manager's file is there, its data comes next
+reg  cheat_managed = 0;         // the codes are from that file
+reg  cheat_look = 0;            // a game was loaded, the search for that file is due
+reg  cheat_req_tgl = 0, cheat_req_74 = 0;
 always_ff @(posedge clk_74a) begin
   cheat_req_74 <= dataslot_requestwrite;
-  if (dataslot_requestwrite && !cheat_req_74 && dataslot_requestwrite_id == 16'd7) cheat_req_tgl <= ~cheat_req_tgl;
+  if (dataslot_requestwrite && !cheat_req_74 && dataslot_requestwrite_id == 16'd7) begin
+    cheat_req_tgl <= ~cheat_req_tgl;
+    cheat_managed <= 0;
+  end else if (cf_opened) begin
+    cheat_req_tgl <= ~cheat_req_tgl;
+    cheat_managed <= 1;
+  end
 end
 logic cheat_req_s;
 synch_3 s_cheat_req (cheat_req_tgl, cheat_req_s, clk_sys);
+logic cheat_managed_s, cheat_hold_s;
+synch_3 s_cheat_managed (cheat_managed, cheat_managed_s, clk_sys);
+synch_3 s_cheat_hold    (cheat_look | cf_active, cheat_hold_s, clk_sys);
 reg cheat_req_d = 0, cart_dl_d = 0, cheat_por = 1;
 always_ff @(posedge clk_sys) begin
   cheat_req_d <= cheat_req_s;
@@ -987,6 +999,7 @@ cheat_loader #(
   .reset       ( gg_reset     ),
   .wr          ( cheat_wr     ),
   .data        ( cheat_dout   ),
+  .need_enable ( cheat_managed_s ),
   .code        ( gg_code      ),
   .enable_mask ( cheat_enable ),
   .code_count  (              ),
@@ -1001,10 +1014,10 @@ cheat_loader #(
 );
 
 // No code acts while a file is still arriving (an "_enable = false" comes after its code)
-// and for 2 ms after its last byte.
+// and for 2 ms after its last byte, nor during the search for Cheat Manager's file.
 reg [15:0] cheat_quiet = 0;
 always_ff @(posedge clk_sys) begin
-  if (gg_reset | cheat_wr) cheat_quiet <= 0;
+  if (gg_reset | cheat_wr | cheat_hold_s) cheat_quiet <= 0;
   else if (~&cheat_quiet)  cheat_quiet <= cheat_quiet + 1'd1;
 end
 wire [31:0] cheat_mask = (cheats_s && &cheat_quiet) ? cheat_enable : 32'd0;
@@ -1330,17 +1343,15 @@ mem_mirror #(.PATH0(MIRROR_PATH0), .PATH1(BACKUP_PREFIX)) mem_mirror
   .cmd_length     ( mm_len                     )
 );
 
-// Cheat Manager keeps the cheats of a game in Assets/cheats/common/<gbc|gb>/<game>.cht. When a
-// game file came without a cheat file next to it, look there; the game is already starting then.
+// Cheat Manager keeps the cheats of a game in Assets/cheats/common/<gbc|gb>/<game>.cht. It cannot
+// reach a file next to the ROM, so its own goes first. The game is already starting during the search.
 localparam CHEAT_PREFIX = `isgbc ? "/Assets/cheats/common/gbc/" : "/Assets/cheats/common/gb/";
 
-reg  cheat_look = 0, cf_active_d = 0;
+reg  cf_active_d = 0;
 always_ff @(posedge clk_74a) begin
   cf_active_d <= cf_active;
   if (dataslot_requestwrite && dataslot_requestwrite_id == 16'd1) cheat_look <= 1;
-  else if (osnotify_adapter_play || (cf_active && !cf_active_d) ||
-           (dataslot_requestwrite && dataslot_requestwrite_id == 16'd7 && dataslot_requestwrite_size != 0))
-    cheat_look <= 0;
+  else if (osnotify_adapter_play || (cf_active && !cf_active_d)) cheat_look <= 0;
 end
 
 wire        cf_getfile, cf_open, cf_read;
@@ -1354,6 +1365,7 @@ cheat_file #(.PREFIX(CHEAT_PREFIX)) cheat_file
   .start          ( cheat_look & dataslot_allcomplete & reset_n ),
   .finished       (                            ),
   .found          (                            ),
+  .opened         ( cf_opened                  ),
   .active         ( cf_active                  ),
 
   .bridge_addr    ( bridge_addr                ),

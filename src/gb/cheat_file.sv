@@ -11,7 +11,7 @@
 // file: it asks for the name of the game file ("get filename", 0x0190), builds the path, opens
 // it on a deferload slot ("open file", 0x0192) and has it sent to the address of the Cheats
 // slot ("data slot read", 0x0180). From there on it is a cheat file like any other.
-// If there is no such file, the game has no cheats and nothing happens.
+// If there is no such file, nothing happens: a cheat file next to the game stays in effect.
 //
 // Everything here runs on clk_74a, like the bridge.
 
@@ -26,9 +26,10 @@ module cheat_file #(
 ) (
     input  wire        clk,
 
-    input  wire        start,         // a game file is loaded and brought no cheat file; seen when idle
+    input  wire        start,         // a game file is loaded; seen when idle
     output reg         finished = 0,  // pulse
     output reg         found = 0,     // the file was there and has been sent; valid with finished
+    output reg         opened = 0,    // pulse: the file is there and comes next
     output wire        active,        // the target commands and the structs are this module's
 
     // the structs of 0x0190 (written by the Pocket) and 0x0192 (read by it)
@@ -126,6 +127,7 @@ module cheat_file #(
     cmd_read    <= 0;
     dst_we      <= 0;
     finished    <= 0;
+    opened      <= 0;
     if (~&settle) settle <= settle + 5'd1;
     if (active) timer <= timer + 1'd1;
 
@@ -175,7 +177,10 @@ module cheat_file #(
       OPEN: begin cmd_open <= 1; settle <= 0; state <= OPEN_WAIT; end
       OPEN_WAIT: begin
         cmd_open <= ~&settle;
-        if (done_now) state <= (cmd_err == 0) ? READ : DONE;   // 3: no such file
+        if (done_now) begin
+          opened <= (cmd_err == 0);
+          state  <= (cmd_err == 0) ? READ : DONE;   // 3: no such file
+        end
       end
 
       READ: begin cmd_read <= 1; settle <= 0; state <= READ_WAIT; end
