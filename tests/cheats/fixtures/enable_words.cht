@@ -1,0 +1,44 @@
+cheat1_desc = "Case 1"
+cheat1_code = "010101C0"
+cheat1_enable = true
+
+cheat2_desc = "Case 2"
+cheat2_code = "010202C0"
+cheat2_enable = 1
+
+cheat3_desc = "Case 3"
+cheat3_code = "010303C0"
+cheat3_enable = TRUE
+
+cheat4_desc = "Case 4"
+cheat4_code = "010404C0"
+cheat4_enable = "true"
+
+cheat5_desc = "Case 5"
+cheat5_code = "010505C0"
+cheat5_enable = 
+
+cheat6_desc = "Case 6"
+cheat6_code = "010606C0"
+cheat6_enable = "false"
+
+cheat7_desc = "Case 7"
+cheat7_code = "010707C0"
+cheat7_enable = tralse
+
+cheat8_desc = "Case 8"
+cheat8_code = "010808C0"
+cheat8_enable = 10
+
+cheat9_desc = "Case 9"
+cheat9_code = "010909C0"
+cheat9_enable = tru
+
+cheat10_desc = "Case 10"
+cheat10_code = "010A0AC0"
+cheat10_enable = ""
+
+cheat11_desc = "Case 11"
+cheat11_code = "010B0BC0"
+cheat11_enable =   true
+

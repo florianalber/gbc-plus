@@ -68,6 +68,16 @@
         "extensions": ["cht", "txt"],
         "address": "0x70000000",
         "size_maximum": "0x100000"
+      },
+      {
+        "name": "Cheat Manager",
+        "id": 22,
+        "required": false,
+        "parameters": "0x0",
+        "deferload": true,
+        "extensions": ["cht"],
+        "size_maximum": "0x100000",
+        "address": "0x70000000"
       }
     ]
   }

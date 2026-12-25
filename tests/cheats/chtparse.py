@@ -16,7 +16,9 @@ Format (libretro-database/cht):
 One cheat may carry several codes joined by '+' ("01XXADC6+010YAEC6"); they
 share a single on/off toggle, so a cheat is one *group* and each group gets one
 mask bit. Codes containing placeholder letters (XX, YY) are not valid hex and
-are dropped; a group with no valid codes consumes no mask bit.
+are dropped; a group with no valid codes consumes no mask bit. A cheat that is
+off gives its codes and its mask bit back, so the limits count only cheats that
+are on.
 
 The parser only looks at values of keys ending in `_code`, never at free text.
 Tokenizing the whole file would misread hex-looking words in descriptions
@@ -60,7 +62,7 @@ class Group:
     index: int
     codes: list[Cheat] = field(default_factory=list)
     desc: Optional[str] = None
-    enabled: bool = True      # from cheatN_enable; no key at all means on
+    enabled: bool = True      # always, for the core: a cheat that is off is dropped
 
 
 def decode_token(tok: str) -> Optional[Cheat]:
@@ -101,6 +103,8 @@ def parse(data: bytes, max_codes: int = MAX_CODES,
     pend_code = pend_desc = pend_enable = False
     armed_code = armed_desc = armed_enable = False
     in_str = collecting = False
+    en_quoted = False
+    en_word: Optional[str] = None      # the `_enable` value being read
     tok = ""
     tok_ovf = False
     cur_group = 0
@@ -111,6 +115,14 @@ def parse(data: bytes, max_codes: int = MAX_CODES,
     last_desc: Optional[str] = None
     desc_buf: Optional[list[str]] = None
     cur: Optional[Group] = None
+
+    def drop() -> None:
+        nonlocal cur_group, group_count, code_count, last_group_ok
+        if last_group_ok:
+            code_count -= len(groups.pop().codes)
+            cur_group -= 1
+            group_count -= 1
+            last_group_ok = False
 
     for byte in data:
         ch = chr(byte)
@@ -152,10 +164,28 @@ def parse(data: bytes, max_codes: int = MAX_CODES,
                     desc_buf.append(ch)
             if ch == '"':
                 in_str = False
-        elif armed_enable and (ch.isalpha() or ch.isdigit()):
+        elif en_word is not None:
+            # the rest of an `_enable` value: only "true" and "1" are on
+            if ch.isascii() and ch.isalnum():
+                en_word += ch
+                if en_word != "1" and not "true".startswith(en_word.lower()):
+                    drop()
+            else:
+                if en_word.lower() not in ("true", "1"):
+                    drop()
+                en_word = None
+                hist = bytes([byte])
+        elif armed_enable and ch == '"' and not en_quoted:
+            en_quoted = True
+        elif armed_enable and ch in ('"', "\n"):
+            drop()                       # a key without a value is not "true"
+            armed_enable = False
+            hist = b""
+        elif armed_enable and ch.isascii() and ch.isalnum():
             # the value of a `cheatN_enable` key: the first word after it
-            if last_group_ok and cur_group != 0 and ch not in ("t", "T", "1"):
-                groups[cur_group - 1].enabled = False
+            if ch not in ("t", "T", "1"):
+                drop()
+            en_word = ch
             armed_enable = False
             pend_code = pend_desc = pend_enable = False
             hist = b""
@@ -188,6 +218,7 @@ def parse(data: bytes, max_codes: int = MAX_CODES,
                 armed_code, armed_desc, armed_enable = (
                     pend_code, pend_desc, pend_enable)
                 pend_code = pend_desc = pend_enable = False
+                en_quoted = False
             elif ch not in (" ", "\t"):
                 # Anything else between the keyword and '=' means it was not a
                 # key, just those characters inside a longer word or a comment.

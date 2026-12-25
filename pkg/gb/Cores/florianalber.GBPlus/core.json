@@ -2,7 +2,7 @@
   "core": {
     "magic": "APF_VER_1",
     "metadata": {
-      "platform_ids": ["gb"],
+      "platform_ids": ["gb", "cheats"],
       "shortname": "GBPlus",
       "description": "Game Boy",
       "author": "florianalber",

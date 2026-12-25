@@ -22,7 +22,8 @@ module tb_codes;
   wire         available, genie_ovr;
   wire [7:0]   genie_data;
 
-  integer fails = 0;
+  wire [5:0] entry_count;
+  integer fails = 0, n;
 
   always #5 clk = ~clk;
 
@@ -38,7 +39,7 @@ module tb_codes;
 	.scan_addr     (),
 	.scan_data     (),
 	.scan_poke     (),
-	.entry_count   (),
+	.entry_count   (entry_count),
 	.genie_data(genie_data)
   );
 
@@ -47,6 +48,18 @@ module tb_codes;
     begin
       @(posedge clk);
       code <= {1'b0, 26'd0, grp, usecmp, 16'd0, a, 24'd0, cmp, 24'd0, val};
+      @(posedge clk);
+      code[128] <= 1'b1;
+      @(posedge clk);
+      code[128] <= 1'b0;
+      @(posedge clk);
+    end
+  endtask
+
+  task drop(input [4:0] grp);
+    begin
+      @(posedge clk);
+      code <= {1'b0, 19'd0, 1'b1, 6'd0, grp, 97'd0};
       @(posedge clk);
       code[128] <= 1'b1;
       @(posedge clk);
@@ -113,6 +126,24 @@ module tb_codes;
     repeat (2) @(posedge clk);
     expect_ovr(16'hC6AD, 8'h00, 1'b0, 8'h00, "reset cleared the table");
     if (available) begin $display("FAIL available should be low after reset"); fails = fails + 1; end
+
+    // cheats that are off give their entries back: far more than 32 pass through, and
+    // the ones that stay are kept (group 0 before them, group 1 after them)
+    load(5'd0, 1'b0, 16'hC100, 8'h00, 8'h10);
+    load(5'd0, 1'b0, 16'hC101, 8'h00, 8'h11);
+    for (n = 0; n < 50; n = n + 1) begin
+      load(5'd1, 1'b0, 16'hC200 + n, 8'h00, 8'h77);
+      load(5'd1, 1'b0, 16'hC100, 8'h00, 8'h77);
+      drop(5'd1);
+    end
+    load(5'd1, 1'b0, 16'hC300, 8'h00, 8'h30);
+    repeat (3) @(posedge clk);
+    expect_ovr(16'hC100, 8'h00, 1'b1, 8'h10, "first code of group 0 kept after drops");
+    expect_ovr(16'hC101, 8'h00, 1'b1, 8'h11, "second code of group 0 kept after drops");
+    expect_ovr(16'hC200, 8'h00, 1'b0, 8'h00, "dropped group is gone");
+    expect_ovr(16'hC231, 8'h00, 1'b0, 8'h00, "last dropped group is gone");
+    expect_ovr(16'hC300, 8'h00, 1'b1, 8'h30, "group 1 after 50 drops");
+    if (entry_count !== 6'd3) begin $display("FAIL %0d entries, want 3", entry_count); fails = fails + 1; end
 
     if (fails == 0) $display("\nCODES: all checks passed");
     else begin

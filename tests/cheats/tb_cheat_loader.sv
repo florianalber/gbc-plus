@@ -2,7 +2,7 @@
 // Testbench for src/gb/cheat_loader.sv.
 //
 // Streams a real .cht file through the parser one byte at a time and prints
-// every code it latches into CODES. tools/sim/run.py compares this against
+// every code it latches into CODES, and every group it takes back. tools/sim/run.py compares this against
 // tools/cheats/chtparse.py over the whole libretro database.
 //
 //   iverilog -g2012 -o tb tools/sim/tb_cheat_loader.sv src/gb/cheat_loader.sv
@@ -42,7 +42,8 @@ module tb;
   // Print each code as CODES would latch it: on the rising edge of code[128].
   reg prev_latch = 1'b0;
   always @(posedge clk) begin
-    if (code[128] && !prev_latch)
+    if (code[128] && !prev_latch && code[108]) $display("DROP grp=%0d", code[101:97]);
+    else if (code[128] && !prev_latch)
       $display("CODE grp=%0d usecmp=%0d addr=%04x cmp=%02x val=%02x",
                code[101:97], code[96], code[79:64], code[39:32], code[7:0]);
     prev_latch <= code[128];

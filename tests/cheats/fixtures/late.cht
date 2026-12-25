@@ -1,0 +1,162 @@
+cheats = 40
+
+cheat0_desc = "Cheat 0"
+cheat0_code = "010000C1"
+cheat0_enable = false
+
+cheat1_desc = "Cheat 1"
+cheat1_code = "010101C1"
+cheat1_enable = false
+
+cheat2_desc = "Cheat 2"
+cheat2_code = "010202C1"
+cheat2_enable = false
+
+cheat3_desc = "Cheat 3"
+cheat3_code = "010303C1"
+cheat3_enable = false
+
+cheat4_desc = "Cheat 4"
+cheat4_code = "010404C1"
+cheat4_enable = false
+
+cheat5_desc = "Cheat 5"
+cheat5_code = "010505C1"
+cheat5_enable = false
+
+cheat6_desc = "Cheat 6"
+cheat6_code = "010606C1"
+cheat6_enable = false
+
+cheat7_desc = "Cheat 7"
+cheat7_code = "010707C1"
+cheat7_enable = false
+
+cheat8_desc = "Cheat 8"
+cheat8_code = "010808C1"
+cheat8_enable = false
+
+cheat9_desc = "Cheat 9"
+cheat9_code = "010909C1"
+cheat9_enable = false
+
+cheat10_desc = "Cheat 10"
+cheat10_code = "010A0AC1"
+cheat10_enable = false
+
+cheat11_desc = "Cheat 11"
+cheat11_code = "010B0BC1"
+cheat11_enable = false
+
+cheat12_desc = "Cheat 12"
+cheat12_code = "010C0CC1"
+cheat12_enable = false
+
+cheat13_desc = "Cheat 13"
+cheat13_code = "010D0DC1"
+cheat13_enable = false
+
+cheat14_desc = "Cheat 14"
+cheat14_code = "010E0EC1"
+cheat14_enable = false
+
+cheat15_desc = "Cheat 15"
+cheat15_code = "010F0FC1"
+cheat15_enable = false
+
+cheat16_desc = "Cheat 16"
+cheat16_code = "011010C1"
+cheat16_enable = false
+
+cheat17_desc = "Cheat 17"
+cheat17_code = "011111C1"
+cheat17_enable = false
+
+cheat18_desc = "Cheat 18"
+cheat18_code = "011212C1"
+cheat18_enable = false
+
+cheat19_desc = "Cheat 19"
+cheat19_code = "011313C1"
+cheat19_enable = false
+
+cheat20_desc = "Cheat 20"
+cheat20_code = "011414C1"
+cheat20_enable = false
+
+cheat21_desc = "Cheat 21"
+cheat21_code = "011515C1"
+cheat21_enable = false
+
+cheat22_desc = "Cheat 22"
+cheat22_code = "011616C1"
+cheat22_enable = false
+
+cheat23_desc = "Cheat 23"
+cheat23_code = "011717C1"
+cheat23_enable = false
+
+cheat24_desc = "Cheat 24"
+cheat24_code = "011818C1"
+cheat24_enable = false
+
+cheat25_desc = "Cheat 25"
+cheat25_code = "011919C1"
+cheat25_enable = false
+
+cheat26_desc = "Cheat 26"
+cheat26_code = "011A1AC1"
+cheat26_enable = false
+
+cheat27_desc = "Cheat 27"
+cheat27_code = "011B1BC1"
+cheat27_enable = false
+
+cheat28_desc = "Cheat 28"
+cheat28_code = "011C1CC1"
+cheat28_enable = false
+
+cheat29_desc = "Cheat 29"
+cheat29_code = "011D1DC1"
+cheat29_enable = false
+
+cheat30_desc = "Cheat 30"
+cheat30_code = "011E1EC1"
+cheat30_enable = false
+
+cheat31_desc = "Cheat 31"
+cheat31_code = "011F1FC1"
+cheat31_enable = false
+
+cheat32_desc = "Cheat 32"
+cheat32_code = "012020C1"
+cheat32_enable = false
+
+cheat33_desc = "Cheat 33"
+cheat33_code = "012121C1"
+cheat33_enable = false
+
+cheat34_desc = "Cheat 34"
+cheat34_code = "012222C1"
+cheat34_enable = false
+
+cheat35_desc = "Cheat 35"
+cheat35_code = "012323C1"
+cheat35_enable = false
+
+cheat36_desc = "Cheat 36"
+cheat36_code = "012424C1"
+cheat36_enable = false
+
+cheat37_desc = "Cheat 37"
+cheat37_code = "012525C1"
+cheat37_enable = false
+
+cheat38_desc = "Cheat 38"
+cheat38_code = "012626C1"
+cheat38_enable = false
+
+cheat39_desc = "Cheat 39"
+cheat39_code = "012727C1"
+cheat39_enable = true
+
