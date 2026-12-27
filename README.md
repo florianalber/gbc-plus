@@ -112,7 +112,8 @@ the game's title and the percentage; "SAVE > SD" while the save goes to the SD c
 * External Cartridges (ROM copied to memory, save RAM live on the cartridge, backup on the SD card)
 * Fast forward 2x/3x, slow motion 0.5x, rewind
 * Memories of a cartridge kept over a restart ("Load Last Memory")
-* Cheats (Game Genie, GameShark), autofire
+* Cheats (Game Genie, GameShark), also with Cheat Manager, autofire
+* Link cable, with the fast mode of the Game Boy Color (GBC)
 * Tilt for MBC7 games, Super Game Boy extra buttons (GB)
 
 ### Not supported

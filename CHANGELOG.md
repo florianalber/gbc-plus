@@ -2,7 +2,7 @@
 
 GBC Plus (`florianalber.GBCPlus`) and GB Plus (`florianalber.GBPlus`) are built from one source.
 
-## Unreleased
+## v1.3.0
 
 ### Both cores
 - Link cable: the incoming clock and data lines are now synchronized to the core's clock. From RndMnkIII's pull request 101 for openfpga-GBC.
