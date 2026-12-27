@@ -41,6 +41,8 @@ jobs:
         run: tests/video/run.sh
       - name: Fast forward and slow motion pacer
         run: tests/speed/run.sh
+      - name: Link port
+        run: tests/link/run.sh
       - name: Cheat engine
         run: tests/cheats/run.sh
 

@@ -3,7 +3,7 @@ Game Boy Color and Game Boy cores for the Analogue Pocket (openFPGA), a fork of 
 
 # Commands
 - Test tools: `sudo apt-get install -y ghdl iverilog python3-pil`
-- Tests: `for t in rewind cart mirror overlay video speed cheats; do tests/$t/run.sh || break; done` (`rewind`, `cart` and `video` take several minutes; they can run in parallel)
+- Tests: `for t in rewind cart mirror overlay video speed link cheats; do tests/$t/run.sh || break; done` (`rewind`, `cart` and `video` take several minutes; they can run in parallel)
 - Build: push the branch. The `Build` workflow compiles both cores with Quartus and uploads `package-gbc` and `package-gb`. It starts only for changes under `src`, `pkg`, `scripts`, `tests` or in `build.yml`
 
 # Working rules

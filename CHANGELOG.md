@@ -5,8 +5,12 @@ GBC Plus (`florianalber.GBCPlus`) and GB Plus (`florianalber.GBPlus`) are built 
 ## Unreleased
 
 ### Both cores
+- Link cable: the incoming clock and data lines are now synchronized to the core's clock. From RndMnkIII's pull request 101 for openfpga-GBC.
 - Cheat Manager: its file in `Assets/cheats` now goes before a cheat file next to the ROM, so switching a cheat always has an effect.
 - Cheat Manager: a cheat without an `_enable` line is off in its files, as Cheat Manager shows it. In a file next to the ROM or picked in the menu it stays on.
+
+### GBC Plus
+- Link cable: the fast transfer mode of the Game Boy Color (SC bit 1, 32 times the normal speed) now works. Until now games that use it transferred at the slow speed. Also from pull request 101.
 
 ## v1.2.0
 
