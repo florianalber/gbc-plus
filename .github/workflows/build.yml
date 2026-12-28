@@ -37,7 +37,7 @@ jobs:
         run: tests/mirror/run.sh
       - name: Loading screen and indicator
         run: tests/overlay/run.sh
-      - name: Margin around the picture
+      - name: Picture brightness and margin
         run: tests/video/run.sh
       - name: Fast forward and slow motion pacer
         run: tests/speed/run.sh

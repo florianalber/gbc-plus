@@ -464,6 +464,7 @@ always_comb begin
     32'hF6000000: begin bridge_rd_data = int_bridge_read_data;        end
     32'hF7000000: begin bridge_rd_data = int_bridge_read_data;        end
     32'hF9000000: begin bridge_rd_data = int_bridge_read_data;        end
+    32'hFA000000: begin bridge_rd_data = int_bridge_read_data;        end
     default:      begin bridge_rd_data = 0;                           end
   endcase
 end
@@ -478,6 +479,7 @@ reg        cheats_set    = 1'b1; // Cheats: on = the codes of a loaded .cht file
 reg  [1:0] autofire_set  = 2'd0; // Autofire: 0 off, 1 A, 2 B, 3 A+B
 reg        gb_colors_set = 1'b0; // GB Game Colors (GBC core): 0 = GBC, 1 = palette file (.gbp)
 reg  [2:0] margin_set    = 3'd0; // Margin: 0 off, 1 white, 2 grey, 3 black, 4 white + grey, 5 white + black
+reg  [2:0] brightness_set = 3'd0; // Picture Brightness: 0 100 %, 1 50 %, 2 25 %, 3 10 %, 4 5 %
 wire       sgb_extra_74;         // Super Game Boy extra buttons in use: X/Y/L/R belong to the game
 wire       mirror_finished, mirror_on_74;
 wire       lr_both = cont1_key[8] & cont1_key[9];
@@ -503,6 +505,7 @@ always_ff @(posedge clk_74a) begin
       32'hF6000000: begin autofire_set   <= bridge_wr_data[1:0];              end //! Autofire
       32'hF7000000: begin gb_colors_set  <= bridge_wr_data[0];                end //! GB Game Colors
       32'hF9000000: begin margin_set     <= bridge_wr_data[2:0];              end //! Margin (F8 is the command bridge)
+      32'hFA000000: begin brightness_set <= bridge_wr_data[2:0];              end //! Picture Brightness
     endcase
   end
 
@@ -515,6 +518,7 @@ always_ff @(posedge clk_74a) begin
       32'hF6000000: begin int_bridge_read_data  <= {30'd0, autofire_set}; end
       32'hF7000000: begin int_bridge_read_data  <= {31'd0, gb_colors_set}; end
       32'hF9000000: begin int_bridge_read_data  <= {29'd0, margin_set};   end
+      32'hFA000000: begin int_bridge_read_data  <= {29'd0, brightness_set}; end
     endcase
   end
 end
@@ -1924,6 +1928,9 @@ always_ff @(posedge clk_sys)
 wire boot_v;
 synch_3 s18 (boot_fast, boot_v, clk_vid);
 
+wire [2:0] brightness_v;
+synch_3 #(.WIDTH(3)) s19 (brightness_set, brightness_v, clk_vid);
+
 wire load_on_v, save_phase_v;
 synch_3 s15 (cart_physical_mode & (~cart_dumped | backup_req), load_on_v, clk_vid);
 synch_3 s17 (cart_physical_mode & cart_dumped & backup_req, save_phase_v, clk_vid);
@@ -1997,36 +2004,47 @@ assign lum = (21 * video_rgb_reg[23:16] + 72 * video_rgb_reg[15:8] + 7 * video_r
 
 // Scaler slots (video.json): GBC 0 = 160x144, 1 = 200x180 (margin)
 //                            GB  0 = 160x144, 1 = 256x224 (SGB border), 2 = 200x180 (margin)
+logic [23:0] rgb_full;
 always_comb begin
   if(~video_de_reg) begin
     if(sgb_border_en & sgb_en) begin
-      video_rgb[23:13] = 1;
-      video_rgb[12:3]  = 0;
-      video_rgb[2:0]   = 0;
+      rgb_full[23:13] = 1;
+      rgb_full[12:3]  = 0;
+      rgb_full[2:0]   = 0;
     end else if(|margin_mode[1:0]) begin
-      video_rgb[23:13] = `isgbc ? 11'd1 : 11'd2;
-      video_rgb[12:3]  = 0;
-      video_rgb[2:0]   = 0;
+      rgb_full[23:13] = `isgbc ? 11'd1 : 11'd2;
+      rgb_full[12:3]  = 0;
+      rgb_full[2:0]   = 0;
     end else begin
-      video_rgb[23:13] = 0;
-      video_rgb[12:3]  = 0;
-      video_rgb[2:0]   = 0;
+      rgb_full[23:13] = 0;
+      rgb_full[12:3]  = 0;
+      rgb_full[2:0]   = 0;
     end
   end else begin
     if (load_on_v) begin
-      video_rgb = ovl_px ? ovl_rgb : 24'h0;
+      rgb_full = ovl_px ? ovl_rgb : 24'h0;
     end else if (boot_v) begin
-      video_rgb = 24'h0;                 // boot ROM: black instead of the sped-up logo
+      rgb_full = 24'h0;                 // boot ROM: black instead of the sped-up logo
     end else begin
-      video_rgb = bw_en ? {lum, lum, lum} : video_rgb_reg;
+      rgb_full = bw_en ? {lum, lum, lum} : video_rgb_reg;
       if (ovl_dim)   // outline of the icon: 3/8 of the picture
-        video_rgb = {2'b0, video_rgb[23:18], 2'b0, video_rgb[15:10], 2'b0, video_rgb[7:2]}
-                  + {3'b0, video_rgb[23:19], 3'b0, video_rgb[15:11], 3'b0, video_rgb[7:3]};
+        rgb_full = {2'b0, rgb_full[23:18], 2'b0, rgb_full[15:10], 2'b0, rgb_full[7:2]}
+                 + {3'b0, rgb_full[23:19], 3'b0, rgb_full[15:11], 3'b0, rgb_full[7:3]};
       if (ovl_px)    // the icon itself
-        video_rgb = ovl_rgb;
+        rgb_full = ovl_rgb;
     end
   end
 end
+
+// Picture Brightness: last step, so it also covers the margin, the border, the icon and the
+// loading screen. Outside the picture the bits select the scaler slot and pass unchanged.
+picture_dim picture_dim
+(
+  .level   ( brightness_v ),
+  .de      ( video_de_reg ),
+  .rgb_in  ( rgb_full     ),
+  .rgb_out ( video_rgb    )
+);
 
 //////////////////////////////// CE ////////////////////////////////////
 

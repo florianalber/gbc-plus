@@ -62,6 +62,37 @@
         ]
       },
       {
+        "name": "Picture Brightness",
+        "id": 1018,
+        "type": "list",
+        "enabled": true,
+        "persist": true,
+        "address": "0xFA000000",
+        "defaultval": 0,
+        "options": [
+          {
+            "name": "100%",
+            "value": 0
+          },
+          {
+            "name": "50%",
+            "value": 1
+          },
+          {
+            "name": "25%",
+            "value": 2
+          },
+          {
+            "name": "10%",
+            "value": 3
+          },
+          {
+            "name": "5%",
+            "value": 4
+          }
+        ]
+      },
+      {
         "name": "Enable SGB",
         "id": 1000,
         "type": "check",

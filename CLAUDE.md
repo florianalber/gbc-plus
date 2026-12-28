@@ -18,7 +18,7 @@ Game Boy Color and Game Boy cores for the Analogue Pocket (openFPGA), a fork of 
 - Buttons and the names of shared menu entries match GBA Plus (Y fast forward, X rewind). Features may differ.
 - Do not propose infrared, the Game Boy Printer, "Enable GBA" or frame blending; the owner dropped them.
 - List options in `interact.json` should use the values 0, 1, 2 in menu order, so that `defaultval` means the same as a value and as a position.
-- New settings get an address of their own in `interact.json` and `src/core/core_top.sv`. 0xF0000000 to 0xF7000000 and 0xF9000000 are taken, 0xF8000000 is the command bridge.
+- New settings get an address of their own in `interact.json` and `src/core/core_top.sv`. 0xF0000000 to 0xF7000000, 0xF9000000 and 0xFA000000 are taken, 0xF8000000 is the command bridge.
 
 # Pitfalls
 - The fitter seed of each core is in the matrix of `.github/workflows/build.yml` and overrides `src/ap_core.qsf`. If one core misses timing, change only that core's seed after trying several on a `build/` branch.

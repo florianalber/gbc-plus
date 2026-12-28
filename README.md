@@ -21,6 +21,9 @@ The menu follows GBA Plus: same names, same order.
 
 * **Fast Forward Mode**: Hold (default) or Toggle.
 * **Fast Forward Speed**: 0.5x (Slow Motion), 2x (default) or 3x. Fast forward and slow motion are silent.
+* **Picture Brightness**: 100% (default), 50%, 25%, 10% or 5%. Makes the picture darker than the Pocket's
+  lowest backlight step. It scales the colours, so black stays as bright as the backlight makes it, dark
+  scenes lose contrast and the battery lasts no longer.
 * **Color Correction** (GBC): Off (default) shows the game's own colours.
 * **Enable SGB**, **Enable Border**, **Custom Palette** (GB).
 * **Cartridge Mode**: Copy ROM (default) or Direct (repro).

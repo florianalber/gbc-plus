@@ -2,6 +2,11 @@
 
 GBC Plus (`florianalber.GBCPlus`) and GB Plus (`florianalber.GBPlus`) are built from one source.
 
+## Unreleased
+
+### Both cores
+- Picture Brightness (100%, 50%, 25%, 10%, 5%): makes the picture darker than the Pocket's lowest backlight step. It scales the colours, so black does not get darker and dark scenes lose contrast.
+
 ## v1.3.0
 
 ### Both cores
