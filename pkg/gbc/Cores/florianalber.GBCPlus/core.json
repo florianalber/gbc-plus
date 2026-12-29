@@ -7,8 +7,8 @@
       "description": "Game Boy Color",
       "author": "florianalber",
       "url": "https://github.com/florianalber/gbc-plus",
-      "version": "1.3.0",
-      "date_release": "2026-12-27"
+      "version": "1.4.0",
+      "date_release": "2026-12-29"
     },
     "framework": {
       "target_product": "Analogue Pocket",

@@ -110,6 +110,7 @@ the game's title and the percentage; "SAVE > SD" while the save goes to the SD c
 * Super Gameboy Emulation
 * Custom Borders (SGB)
 * Margin around the picture
+* Picture darker than the Pocket's lowest backlight step ("Picture Brightness")
 * Custom Palettes (`.gbp` files, in both cores)
 * Save States and Sleep
 * External Cartridges (ROM copied to memory, save RAM live on the cartridge, backup on the SD card)
