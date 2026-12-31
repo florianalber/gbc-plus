@@ -55,6 +55,7 @@ module cart_bus #(
     output reg  [15:0] ram_waddr = 0,  // word index
     output reg  [15:0] ram_wdata = 0,
     output reg  [17:0] ram_bytes = 0,  // size of the cartridge's RAM, 0 if none (or not copied)
+    output reg         ram_blank = 0,  // every byte of that RAM is the same: there is no save in it
     output reg  [87:0] title = 0,      // header 0x134..0x13E
     output reg  [15:0] checksum = 0,   // header 0x14E..0x14F
 
@@ -103,6 +104,9 @@ module cart_bus #(
   reg [1:0]  step = 0;
   reg [13:0] offs = 0;
   reg [7:0]  low_byte = 0;
+  reg [7:0]  ram_first = 0;                 // first byte of the RAM, for ram_blank
+  // MBC2 has four data lines, the upper half of a byte is whatever the bus floats to
+  wire [7:0] ram_cmp = rd_data | (is_mbc2 ? 8'hF0 : 8'h00);
   reg        replay_pend = 0, dump_pend = 0, ram_off = 0;
 
   // progress: dump_banks is a power of two, so every bank adds 1024/dump_banks
@@ -202,6 +206,7 @@ module cart_bus #(
           default: ;
         endcase
         ram_bytes <= 0;
+        ram_blank <= 0;
         step  <= 0;
         state <= BANK_SEL;
       end
@@ -268,6 +273,10 @@ module cart_bus #(
       end
 
       RAM_DATA: if (cyc_done) begin
+        if (ram_bank == 0 && offs == 0) begin
+          ram_first <= ram_cmp;
+          ram_blank <= 1;
+        end else if (ram_cmp != ram_first) ram_blank <= 0;
         if (!offs[0]) begin
           low_byte <= rd_data;
         end else begin

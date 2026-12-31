@@ -12,7 +12,7 @@ module tb;
   reg [2:0] open_result = 1, write_result = 0; reg answer = 1;
 
   cart_backup #(.PREFIX(1 ? "/Saves/gb/florianalber.GBPlus/" : "/Saves/gbc/florianalber.GBCPlus/"), .TIMEOUT_BITS(12)) dut (.clk(clk), .start(start),
-    .title("POKEMON YEL"), .checksum(16'h1A2B), .ring(3'd3), .bytes(18'd32768),
+    .title("POKEMON YEL"), .checksum(16'h1A2B), .ring(3'd3), .long_ring(3'd6), .bytes(18'd32768),
     .finished(finished), .failed(failed), .bridge_addr(addr), .bridge_rd(brd), .bridge_rd_data(rd),
     .cmd_open(cmd_open), .cmd_write(cmd_write), .cmd_done(cmd_done), .cmd_err(cmd_err),
     .cmd_id(id), .cmd_bridgeaddr(baddr), .cmd_length(len));
@@ -39,6 +39,17 @@ module tb;
   endtask
 
   reg [8*52-1:0] name; reg [8*52-1:0] want;
+  // what the Pocket sees as the file name at each "open file"
+  reg [8*56-1:0] seen [0:1];
+  integer j, n0;
+  reg open_n = 0;
+  always @(negedge clk) begin   // sampled: cmd_open has zero-time glitches in simulation
+    if (cmd_open & ~open_n) begin
+      n0 = opens;
+      for (j = 0; j < 56; j = j + 4) begin rdw(32'h30000000 + j); seen[n0 & 1][8*(52-j) +: 32] = rd; end
+    end
+    open_n = cmd_open;
+  end
   task run; begin start = 1; wait (finished); @(posedge clk); end endtask
   task stop; begin start = 0; wait (!finished); repeat (4) @(posedge clk); end endtask
 
@@ -55,24 +66,35 @@ module tb;
     rdw(32'h30000104); check(rd === 32'd32768, "file size");
 
     run;
-    check(opens == 1 && writes == 1 && !failed, "open (created), then one write");
+    check(opens == 2 && writes == 2 && !failed, "two files: open (created) and write, each");
+    check(seen[0] === {want, 32'd0}, "the first is the short lived backup");
+    check(seen[1] === {"/Saves/gb/florianalber.GBPlus/POKEMON_YEL_1A2B_L6.sav", 24'd0}, "the second is the long lived one");
     check(id === 16'd20 && baddr === 32'h20000000 && len === 32'd32768, "write parameters");
     stop;
 
     // the stale "done" of the previous command must not end the next one early
     run;
-    check(opens == 2 && writes == 2 && !failed, "second run waits for its own answers");
+    check(opens == 4 && writes == 4 && !failed, "second run waits for its own answers");
     stop;
 
     open_result = 3;
     run;
-    check(failed && writes == 2, "open fails: no write, reported as failed");
+    check(failed && opens == 5 && writes == 4, "open fails: no write, reported as failed");
     stop;
 
     open_result = 0; write_result = 5;
     run;
-    check(failed && writes == 3, "write error is reported");
+    check(failed && opens == 6 && writes == 5, "write error is reported, no second file");
     stop;
+
+    write_result = 0;
+    run;
+    check(!failed && opens == 8 && seen[0] === {want, 32'd0}, "after a failure it starts with the short lived one again");
+    stop;
+
+    start = 1; wait (writes == 7 + 1 && cmd_write); start = 0;   // Play Cartridge ends during the first write
+    repeat (2000) @(posedge clk);
+    check(opens == 9 && writes == 8 && !finished, "given up in the middle: no second file, ready again");
 
     answer = 0;
     run;

@@ -570,6 +570,7 @@ logic [7:0]  dump_frac;
 logic        bm_cs_n, bm_ram_wr;
 logic [15:0] bm_ram_waddr, bm_ram_wdata;
 logic [17:0] cart_ram_bytes;
+logic        cart_ram_blank;
 logic [87:0] cart_title;
 logic [15:0] cart_checksum;
 logic        backup_req = 0, backup_finished, backup_finished_s;
@@ -1241,6 +1242,7 @@ cart_bus cart_bus
   .ram_waddr    ( bm_ram_waddr    ),
   .ram_wdata    ( bm_ram_wdata    ),
   .ram_bytes    ( cart_ram_bytes  ),
+  .ram_blank    ( cart_ram_blank  ),
   .title        ( cart_title      ),
   .checksum     ( cart_checksum   ),
 
@@ -1280,7 +1282,8 @@ cart_backup #(.PREFIX(BACKUP_PREFIX), .TIMEOUT_BITS(29)) cart_backup
   .start          ( backup_req_74              ),
   .title          ( cart_title                 ),
   .checksum       ( cart_checksum              ),
-  .ring           ( rtc_epoch_seconds[18:16]   ),
+  .ring           ( rtc_epoch_seconds[18:16]   ),   // changes every 18 hours
+  .long_ring      ( rtc_epoch_seconds[23:21]   ),   // changes every 24 days
   .bytes          ( cart_ram_bytes             ),
   .finished       ( backup_finished            ),
   .failed         (                            ),
@@ -1444,7 +1447,7 @@ always_ff @(posedge clk_sys) begin : cart_dump_ctrl
     end
   end else if (dump_active_1 && !dump_active) begin
     cart_dumped <= 1;
-    backup_req  <= (cart_ram_bytes != 0);
+    backup_req  <= (cart_ram_bytes != 0) & ~cart_ram_blank;   // an erased RAM is no save to keep
   end else if (backup_finished_s) begin
     backup_req  <= 0;
   end

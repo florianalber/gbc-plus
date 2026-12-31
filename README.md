@@ -113,7 +113,7 @@ the game's title and the percentage; "SAVE > SD" while the save goes to the SD c
 * Picture darker than the Pocket's lowest backlight step ("Picture Brightness")
 * Custom Palettes (`.gbp` files, in both cores)
 * Save States and Sleep
-* External Cartridges (ROM copied to memory, save RAM live on the cartridge, backup on the SD card)
+* External Cartridges (ROM copied to memory, save RAM live on the cartridge, backup on the SD card at every start: eight recent ones and eight that last about half a year)
 * Fast forward 2x/3x, slow motion 0.5x, rewind
 * Memories of a cartridge kept over a restart ("Load Last Memory")
 * Cheats (Game Genie, GameShark), also with Cheat Manager, autofire

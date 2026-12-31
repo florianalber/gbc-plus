@@ -11,7 +11,10 @@
 //
 // for example /Saves/gbc/florianalber.GBCPlus/POKEMON_YEL_1A2B_3.sav. "ring" is a
 // digit 0-7 taken from the clock, so a cartridge keeps up to eight backups
-// and a broken save cannot overwrite all of them at once.
+// and a broken save cannot overwrite all of them at once. The digit changes every
+// 18 hours, so the eight are used up after six days. A second file with the same
+// contents therefore goes to <...>_L<long_ring>.sav, whose digit changes every
+// 24 days: what a cartridge held before its battery died stays for about half a year.
 //
 // Everything here runs on clk_74a, like the bridge.
 
@@ -29,6 +32,7 @@ module cart_backup #(
     input  wire [87:0] title,
     input  wire [15:0] checksum,
     input  wire [2:0]  ring,
+    input  wire [2:0]  long_ring,
     input  wire [17:0] bytes,
     output reg         finished = 0, // stays high until start goes low
     output reg         failed = 0,
@@ -57,7 +61,8 @@ module cart_backup #(
     end
   endfunction
   localparam integer PLEN = prefix_len($bits(PREFIX) / 8);
-  localparam integer NLEN = PLEN + 11 + 1 + 4 + 1 + 1 + 4;   // path length without the terminator
+
+  reg long_pass = 0;   // writing the second, long lived file
 
   function automatic [7:0] clean(input [7:0] c);
     clean = ((c >= "A" && c <= "Z") || (c >= "a" && c <= "z") || (c >= "0" && c <= "9")) ? c : "_";
@@ -75,12 +80,16 @@ module cart_backup #(
       else if (k == 11)    path_byte = "_";
       else if (k < 16)     path_byte = hex(checksum[4*(15-k) +: 4]);
       else if (k == 16)    path_byte = "_";
-      else if (k == 17)    path_byte = hex({1'b0, ring});
-      else if (k == 18)    path_byte = ".";
-      else if (k == 19)    path_byte = "s";
-      else if (k == 20)    path_byte = "a";
-      else if (k == 21)    path_byte = "v";
-      else                 path_byte = 8'h00;
+      else if (long_pass && k == 17) path_byte = "L";
+      else begin
+        if (long_pass) k = k - 1;
+        if (k == 17)       path_byte = hex({1'b0, long_pass ? long_ring : ring});
+        else if (k == 18)  path_byte = ".";
+        else if (k == 19)  path_byte = "s";
+        else if (k == 20)  path_byte = "a";
+        else if (k == 21)  path_byte = "v";
+        else               path_byte = 8'h00;
+      end
     end
   endfunction
 
@@ -124,7 +133,8 @@ module cart_backup #(
 
     case (state)
       IDLE: begin
-        timer <= 0;
+        timer     <= 0;
+        long_pass <= 0;
         if (start_2 && !finished) state <= OPEN;
       end
       OPEN: begin cmd_open <= 1; settle <= 0; state <= OPEN_WAIT; end
@@ -140,7 +150,12 @@ module cart_backup #(
         cmd_write <= ~&settle;
         if (done_now) begin
           failed <= (cmd_err != 0);
-          state  <= DONE;
+          if (cmd_err == 0 && !long_pass && start_2) begin
+            long_pass <= 1;
+            timer     <= 0;
+            state     <= OPEN;
+          end else
+            state <= DONE;
         end
       end
       DONE: begin
