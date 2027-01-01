@@ -2,7 +2,7 @@
 
 GBC Plus (`florianalber.GBCPlus`) and GB Plus (`florianalber.GBPlus`) are built from one source.
 
-## Unreleased
+## v1.6.0
 
 Not yet tested on a Pocket: the link hold, which takes a second console and a link cable.
 
@@ -16,11 +16,11 @@ Not yet tested on a Pocket: the link hold, which takes a second console and a li
 - The cores take less of the FPGA's logic: the search for Cheat Manager's file keeps the path in four small memories, which were built from 2,048 flip-flops and are LUT RAM now. What it does is unchanged.
 
 ### GBC Plus
-- 246 RAM blocks instead of 283: the memory of the Super Game Boy border, which only GB Plus offers, is no longer built into it.
+- 247 RAM blocks instead of 283: the memory of the Super Game Boy border, which only GB Plus offers, is no longer built into it.
 
 ### GB Plus
 - The menu no longer offers **SGB BIOS**; its place went to **Macro**, since the Pocket's menu is full. A `sgb_boot.bin` in `/Assets/gb/common` is still loaded at the start, as `gb_bios.bin` is.
-- 229 RAM blocks instead of 285: of the Game Boy Color's 32 KiB of work RAM and two banks of video RAM it now has the 8 KiB and the one bank of a Game Boy. It never used the rest.
+- 230 RAM blocks instead of 285: of the Game Boy Color's 32 KiB of work RAM and two banks of video RAM it now has the 8 KiB and the one bank of a Game Boy. It never used the rest.
 
 ## v1.5.0
 
