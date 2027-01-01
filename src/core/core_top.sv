@@ -608,7 +608,9 @@ synch_3 #(.WIDTH(9)) s_tilt (tilt_percent, tilt_percent_s, clk_sys);
 
 always_comb begin
   // These settings trigger a reset
-  sgb_en         = boot_settings_s[0];
+  // Super Game Boy: the Game Boy core only. Its menu has "Enable SGB", the Game Boy Color core's
+  // has not, and as a constant it lets synthesis leave the border's memories out of that core.
+  sgb_en         = `isgbc ? 1'b0 : boot_settings_s[0];
   gba_en         = 1'b0; // fixed off: original GBC behaviour (games that see a GBA brighten their colours)
 
   // These settings don't
@@ -1756,7 +1758,7 @@ reg  boot_fast = 0;
 always_ff @(posedge clk_sys) boot_fast <= boot_rom_on & loading_done & ~reset;
 
 // the gameboy itself
-gb gb
+gb #(.GBC_MEMORY(`isgbc)) gb
 (
   .reset                  ( reset | ~loading_done   ),
   

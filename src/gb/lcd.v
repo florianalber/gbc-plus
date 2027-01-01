@@ -122,9 +122,16 @@ always @(posedge clk_sys) begin
 	end
 end
 
-reg [14:0] vbuffer[32768];
+// One picture is 160 x 144 = 23,040 dots, written and read with a running pointer. The buffer is
+// cut into 12 slices of 2,048 words, where five bits of a dot share a RAM block: 36 blocks.
+// As 32,768 words Quartus built it from 60 blocks (four slices of 8,192 words, one bit a block).
+// The read pointer stops at 23,040. A write pointer past the buffer writes nothing; before, it
+// wrote words that were never shown.
+localparam VBUFFER_WORDS = 12*2048;
+(* max_depth = 2048 *) reg [14:0] vbuffer[VBUFFER_WORDS];
+wire vbuffer_wr = pix_wr & (vbuffer_inptr < VBUFFER_WORDS);
 //always @(posedge clk_sys) if(pix_wr) vbuffer[{vbuffer_in_bank, vbuffer_inptr}] <= (on & blank_output) ? blank_data : data;
-always @(posedge clk_sys) if(pix_wr) vbuffer[vbuffer_inptr] <= (on & blank_output) ? blank_data : data;
+always @(posedge clk_sys) if(vbuffer_wr) vbuffer[vbuffer_inptr] <= (on & blank_output) ? blank_data : data;
 
 // Mode 00:  h-blank
 // Mode 01:  v-blank

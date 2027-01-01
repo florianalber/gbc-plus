@@ -3,7 +3,7 @@ Game Boy Color and Game Boy cores for the Analogue Pocket (openFPGA), a fork of 
 
 # Commands
 - Test tools: `sudo apt-get install -y ghdl iverilog python3-pil`
-- Tests: `for t in rewind cart mirror overlay video speed link cheats tilt playtime menu; do tests/$t/run.sh || break; done` (`rewind`, `cart`, `video` and `overlay` take several minutes; they can run in parallel)
+- Tests: `for t in rewind cart mirror overlay video speed link cheats tilt playtime menu ram; do tests/$t/run.sh || break; done` (`rewind`, `cart`, `video` and `overlay` take several minutes; they can run in parallel)
 - Build: push the branch. The `Build` workflow compiles both cores with Quartus and uploads `package-gbc` and `package-gb`. It starts only for changes under `src`, `pkg`, `scripts`, `tests` or in `build.yml`
 
 # Working rules
@@ -23,6 +23,6 @@ Game Boy Color and Game Boy cores for the Analogue Pocket (openFPGA), a fork of 
 
 # Pitfalls
 - The fitter seed of each core is in the matrix of `.github/workflows/build.yml` and overrides `src/ap_core.qsf`. If one core misses timing, change only that core's seed after trying several on a `build/` branch.
-- RAM blocks are the bottleneck (282 to 285 of 308), not ALMs.
+- RAM blocks run out before ALMs. The `Build` workflow fails above `ram_max` in its matrix, and its log lists the blocks of every memory (`scripts/ram_blocks.py`). Quartus cuts a memory into slices of 8,192 words, where a block holds one bit of a word; `max_depth` on the memory chooses a smaller slice (`vbuffer` in `src/gb/lcd.v`: 36 blocks instead of 60). Memory that only one of the two cores uses is sized by `isgbc`.
 - Quartus treats a register as constant if it is only ever set and its start value stands only in the port declaration (`output reg x = 1'b0`), and removes the logic behind it. Simulation does not show this. Clear such registers explicitly.
 - Do not change cartridge bus timing by guesswork: two such attempts did not make a reproduction cartridge save and were taken back. Measure first; `tests/probe` holds the measuring ROM.

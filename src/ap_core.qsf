@@ -788,6 +788,7 @@ set_global_assignment -name VHDL_FILE gb/gbc_snd.vhd
 set_global_assignment -name VHDL_FILE gb/gb_statemanager.vhd
 set_global_assignment -name VHDL_FILE gb/gb_savestates.vhd
 set_global_assignment -name VHDL_FILE gb/dpram.vhd
+set_global_assignment -name SYSTEMVERILOG_FILE gb/ram_part.sv
 set_global_assignment -name SYSTEMVERILOG_FILE gb/ddram.sv
 set_global_assignment -name VHDL_FILE gb/bus_savestates.vhd
 set_global_assignment -name VERILOG_FILE gb/mappers/tama.v

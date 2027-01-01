@@ -19,7 +19,12 @@
 // along with this program.  If not, see <http://www.gnu.org/licenses/>. 
 //
 
-module gb (
+module gb #(
+	// 1: the memory of a Game Boy Color, 32 KiB of work RAM and two banks of video RAM.
+	// 0: the memory of a Game Boy, 8 KiB of work RAM and one bank. isGBC must then stay 0.
+	//    That core never reached the rest: saves 32 RAM blocks.
+	parameter GBC_MEMORY = 1
+) (
    input reset,
    
 	input clk_sys,
@@ -768,19 +773,27 @@ dpram #(13) vram0 (
 );
 
 //separate 8k for vbank1 for gbc because of BG reads
-dpram #(13) vram1 (
-	.clock_a   (clk_cpu   ),
-	.address_a (vram_addr ),
-	.wren_a    (vram1_wren),
-	.data_a    (vram_di   ),
-	.q_a       (vram1_do  ),
-	
-	.clock_b   (clk_sys),
-	.address_b (Savestate_RAMAddr[12:0]),
-	.wren_b    (Savestate_RAMRWrEn[1] & Savestate_RAMAddr[13]),
-	.data_b    (Savestate_RAMWriteData),
-	.q_b       (Savestate_RAMReadData_VRAM1)
-);
+generate
+	if (GBC_MEMORY) begin : g_vram1
+		dpram #(13) vram1 (
+			.clock_a   (clk_cpu   ),
+			.address_a (vram_addr ),
+			.wren_a    (vram1_wren),
+			.data_a    (vram_di   ),
+			.q_a       (vram1_do  ),
+
+			.clock_b   (clk_sys),
+			.address_b (Savestate_RAMAddr[12:0]),
+			.wren_b    (Savestate_RAMRWrEn[1] & Savestate_RAMAddr[13]),
+			.data_b    (Savestate_RAMWriteData),
+			.q_b       (Savestate_RAMReadData_VRAM1)
+		);
+	end else begin : g_no_vram1
+		// A Game Boy has no second bank. Only savestates wrote it, with the zeros they had read from it.
+		assign vram1_do = 8'd0;
+		assign Savestate_RAMReadData_VRAM1 = 8'd0;
+	end
+endgenerate
 
 assign Savestate_RAMReadData_VRAM = Savestate_RAMAddr[13] ? Savestate_RAMReadData_VRAM1 : Savestate_RAMReadData_VRAM0;
 
@@ -921,13 +934,13 @@ wire [12:0] wram_addr_i = ~isGBC ? ext_bus_addr[12:0] :
                                 cpu_addr[12:0];
 
 // 0 -> 1
-wire [2:0] wram_bank_o = (!wram_bank ? 3'd1 : wram_bank);
+wire [2:0] wram_bank_o = ((!wram_bank || !GBC_MEMORY) ? 3'd1 : wram_bank);
 wire [14:0] wram_addr = (wram_addr_i[12]) ? { wram_bank_o, wram_addr_i[11:0] }  // bank 1-7 $D000-DFFF
                                           : {        3'd0, wram_addr_i[11:0] }; // bank 0   $C000-CFFF
 
 wire [14:0] poke_wram_addr = (poke_addr[12]) ? { wram_bank_o, poke_addr[11:0] } : { 3'd0, poke_addr[11:0] };
 
-dpram #(15) wram (
+ram_part #(15, GBC_MEMORY ? 15 : 13) wram (
 	.clock_a   (clk_cpu),
 	.address_a (wram_addr),
 	.wren_a    (wram_wren),
