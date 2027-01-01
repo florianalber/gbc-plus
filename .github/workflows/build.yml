@@ -117,6 +117,12 @@ jobs:
           n=$(sed -n 's/^Total RAM Blocks : \([0-9]*\) .*/\1/p' src/output_files/ap_core.fit.summary)
           echo "$n RAM blocks, the limit is ${{ matrix.ram_max }}"
           [ -n "$n" ] && [ "$n" -le "${{ matrix.ram_max }}" ]
+      - name: Memories in LUT RAM
+        # Quartus built the four memories of the cheat file's path from 2,048 flip-flops while they
+        # stood in a generate loop, without a message. They have to be in the fit's list of RAMs.
+        run: |
+          python3 scripts/ram_blocks.py src/output_files/ap_core.fit.rpt \
+            --expect 'lane[0].mem' --expect 'lane[1].mem' --expect 'lane[2].mem' --expect 'lane[3].mem'
       - name: Timing
         run: |
           # every slack line of the STA summary has to be non-negative

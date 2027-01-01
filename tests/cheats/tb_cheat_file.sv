@@ -198,6 +198,8 @@ module tb_cheat_file;
     go("/Assets/gb/common/Zelda (USA).gb", "/Assets/cheats/common/gb/Zelda (USA).cht");
     check(path_ok && found, "the next game works again");
 
+    check(!dut.path_read_early, "the path was never read in the clock after a write");
+
     if (fails == 0) $display("\nCHEAT FILE: all checks passed");
     else begin $display("\nCHEAT FILE: %0d FAILURES", fails); $fatal(1); end
     $finish;

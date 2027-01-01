@@ -86,11 +86,31 @@ module cheat_file #(
   genvar g;
   generate
     for (g = 0; g < 4; g = g + 1) begin : lane
-      (* ramstyle = "MLAB, no_rw_check" *) reg [7:0] mem [0:63];
-      always @(posedge clk) if (dst_we && di[1:0] == g) mem[di[7:2]] <= dst_byte;
-      assign dst_q[8*(3-g) +: 8] = mem[bridge_addr[7:2]];
+      cheat_path_ram mem (
+        .clk (clk),
+        .we  (dst_we && di[1:0] == g),
+        .wa  (di[7:2]),
+        .d   (dst_byte),
+        .ra  (bridge_addr[7:2]),
+        .q   (dst_q[8*(3-g) +: 8])
+      );
     end
   endgenerate
+
+  // synthesis translate_off
+  // The path is written in BUILD and read by the Pocket after OPEN, long after. A LUT RAM must not
+  // be read in the clock after a write: Quartus does not check that way through the memory, and
+  // simulation gives the new word regardless. tests/cheats fails if this is ever set.
+  reg dst_we_q = 0;
+  reg path_read_early = 0;
+  always @(posedge clk) begin
+    dst_we_q <= dst_we;
+    if (bridge_rd && here && bridge_addr[23:8] == 16'd0 && (dst_we || dst_we_q)) begin
+      path_read_early <= 1;
+      $display("cheat_file: the path is read while it is written");
+    end
+  end
+  // synthesis translate_on
 
   // The bridge answers a read with the word latched at the read strobe. After the 256 bytes of
   // path come flags and size: 0, open only what is there.
@@ -199,6 +219,24 @@ module cheat_file #(
     if (&timer && active) state <= DONE;   // no answer from the Pocket
   end
 
+endmodule
+
+// 64 bytes of LUT RAM, written with the clock and read without one.
+// A module of its own: while these lines stood in the generate loop of cheat_file, Quartus built
+// each lane from 512 flip-flops and a multiplexer of 64 inputs, without a message (2,048 flip-flops
+// and about 950 LUTs in all). The Build workflow checks that the four memories are in the fit's
+// list of RAMs (scripts/ram_blocks.py --expect).
+module cheat_path_ram (
+    input  wire       clk,
+    input  wire       we,
+    input  wire [5:0] wa,
+    input  wire [7:0] d,
+    input  wire [5:0] ra,
+    output wire [7:0] q
+);
+  (* ramstyle = "MLAB, no_rw_check" *) reg [7:0] mem [0:63];
+  always @(posedge clk) if (we) mem[wa] <= d;
+  assign q = mem[ra];
 endmodule
 
 `default_nettype wire
