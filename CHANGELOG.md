@@ -2,6 +2,17 @@
 
 GBC Plus (`florianalber.GBCPlus`) and GB Plus (`florianalber.GBPlus`) are built from one source.
 
+## Unreleased
+
+### Both cores
+- No change in what the cores do: they take fewer of the FPGA's 308 RAM blocks, which leaves room for features. The picture buffer takes 36 blocks instead of 60. Memories keep their format.
+
+### GBC Plus
+- 246 RAM blocks instead of 283: the memory of the Super Game Boy border, which only GB Plus offers, is no longer built into it.
+
+### GB Plus
+- 229 RAM blocks instead of 285: of the Game Boy Color's 32 KiB of work RAM and two banks of video RAM it now has the 8 KiB and the one bank of a Game Boy. It never used the rest.
+
 ## v1.5.0
 
 ### Both cores
