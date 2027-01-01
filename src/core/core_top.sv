@@ -480,7 +480,7 @@ reg        cheats_set    = 1'b1; // Cheats: on = the codes of a loaded .cht file
 reg  [1:0] autofire_set  = 2'd0; // Autofire: 0 off, 1 A, 2 B, 3 A+B
 reg        gb_colors_set = 1'b0; // GB Game Colors (GBC core): 0 = GBC, 1 = palette file (.gbp)
 reg  [2:0] margin_set    = 3'd0; // Margin: 0 off, 1 white, 2 grey, 3 black, 4 white + grey, 5 white + black
-reg  [8:0] tilt_percent  = 9'd100; // Tilt Sensitivity % (EverDrive GBA PRO sensor for MBC7), 0 = sensor off
+reg  [8:0] tilt_percent  = 9'd0;   // Tilt Sensitivity % (EverDrive GBA PRO sensor for MBC7), 0 = sensor off (default)
 reg  [2:0] brightness_set = 3'd0; // Picture Brightness: 0 100 %, 1 50 %, 2 25 %, 3 10 %, 4 5 %
 wire       sgb_extra_74;         // Super Game Boy extra buttons in use: X/Y/L/R belong to the game
 wire       mirror_finished, mirror_on_74;
@@ -1212,7 +1212,7 @@ assign cart_do = cart_cram_live ? (ffc_valid ? ffc_q : cart_tran_bank1) : cart_d
 assign cart_oe = cart_cram_live ? 1'b1            : cart_direct ? 1'b0 : cart_oe_backend;
 
 // ---- EverDrive GBA PRO tilt sensor for MBC7 (Kirby Tilt 'n' Tumble) ----
-// With a tilt sensitivity above 0 and an MBC7 game loaded from SD, edgba_bridge owns
+// With a tilt sensitivity above 0 (the menu default is 0, off) and an MBC7 game loaded from SD, edgba_bridge owns
 // the slot and speaks the GBA cartridge bus to an EverDrive GBA PRO, which
 // emulates a Yoshi-style tilt sensor. Its samples feed the MBC7 accelerometer.
 wire        is_mbc7;

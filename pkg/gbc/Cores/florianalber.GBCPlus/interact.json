@@ -200,7 +200,7 @@
         "enabled": true,
         "persist": true,
         "address": "0xFB000000",
-        "defaultval": 100,
+        "defaultval": 0,
         "graphical": {
           "signed": false,
           "min": 0,
