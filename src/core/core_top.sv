@@ -734,6 +734,8 @@ save_handler #(
   logic [31:0] mm_baddr, cb_baddr, mm_len, cb_len;
   logic [63:0] apf_ss_dout;
   logic rewinding;
+  wire  link_partner;   // the link port has exchanged a byte with another console (link.v)
+  wire  link_hold;      // and for a second after: no rewind, no fast forward (link_hold.sv)
 
   logic        rw_chip, rw_bank, rw_write, rw_read;
   logic [21:0] rw_addr;
@@ -2312,9 +2314,6 @@ end
 
 // While the game exchanges bytes with another console, fast forward, slow motion and rewind
 // rest, as in GBA Plus (link_hold.sv).
-wire link_partner;
-wire link_hold;
-
 link_hold link_hold_ctrl
 (
   .clk     ( clk_sys               ),
