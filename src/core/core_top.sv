@@ -734,6 +734,8 @@ save_handler #(
   logic [31:0] mm_baddr, cb_baddr, mm_len, cb_len;
   logic [63:0] apf_ss_dout;
   logic rewinding;
+  wire  link_partner;   // the link port has exchanged a byte with another console (link.v)
+  wire  link_hold;      // and for a second after: no rewind, no fast forward (link_hold.sv)
 
   logic        rw_chip, rw_bank, rw_write, rw_read;
   logic [21:0] rw_addr;
@@ -787,7 +789,7 @@ save_handler #(
   ///////////////////////////// Rewind /////////////////////////////////
   // Snapshots of the savestate stream go to the two PSRAM chips, see rewind_ctrl.sv.
 
-  wire rewind_button = cont1_key_s[6] & ~sgb_extra; // X, as in GBA Plus
+  wire rewind_button = cont1_key_s[6] & ~cont1_key_s[14] & ~sgb_extra; // X, as in GBA Plus; Select + X is the macro
 
   rewind_ctrl rewind_ctrl
   (
@@ -796,7 +798,7 @@ save_handler #(
 
     .enable     ( rewind_en & ~cart_direct          ),
     .button     ( rewind_button                     ),
-    .hold_off   ( inmenu_s | cart_save_busy         ),
+    .hold_off   ( inmenu_s | cart_save_busy | link_hold ),
     .vsync      ( lcd_vsync                         ),
 
     .rewinding  ( rewinding                         ),
@@ -914,7 +916,9 @@ save_handler #(
 reg ioctl_download = 0;
 
 always_ff @(posedge clk_74a) begin
-  if      (dataslot_requestwrite && dataslot_requestwrite_id != 16'd7) ioctl_download <= 1;
+  // not the cheat file (7) and not the macro file (24): both can be loaded while a game runs
+  if      (dataslot_requestwrite && dataslot_requestwrite_id != 16'd7
+                                 && dataslot_requestwrite_id != 16'd24) ioctl_download <= 1;
   else if (dataslot_allcomplete)  ioctl_download <= 0;
 end
 
@@ -1826,6 +1830,7 @@ gb #(.GBC_MEMORY(`isgbc)) gb
   .serial_data_in         ( port_tran_si            ),
   .serial_clk_out         ( ser_clk_out             ),
   .serial_data_out        ( port_tran_so            ),
+  .link_partner           ( link_partner            ),
   
   // savestates
   .cart_ram_size          ( cart_ram_size           ),
@@ -1970,7 +1975,48 @@ wire sgb_extra = sgb_mlt & (cont2_key_s[31:28] == 4'h0);
 synch_3 s_sgb_extra (sgb_extra, sgb_extra_74, clk_74a);
 wire [7:0] joystick_extra = sgb_extra ? {2'b00, cont1_key_s[7], cont1_key_s[6], 2'b00, cont1_key_s[8], cont1_key_s[9]} : 8'd0;
 
-wire [7:0] joystick_0 = {cont1_key_s[15], cont1_key_s[14], cont1_key_s[5] & ~af_b, cont1_key_s[4] & ~af_a, cont1_key_s[0], cont1_key_s[1], cont1_key_s[2], cont1_key_s[3]};
+wire [7:0] joystick_pad = {cont1_key_s[15], cont1_key_s[14], cont1_key_s[5] & ~af_b, cont1_key_s[4] & ~af_a, cont1_key_s[0], cont1_key_s[1], cont1_key_s[2], cont1_key_s[3]};
+
+// Macros, as in GBA Plus (macro_player.sv): Select + X starts or stops the button sequence of
+// the data slot "Macro" (file macro.bin, bridge 0x9xxxxxxx). With Select held, X is not rewind.
+// While the macro plays it owns the buttons of player 1. Its waits count frames of game time.
+wire       game_frame_tick;
+wire       macro_active;
+wire [9:0] macro_keys;
+wire [7:0] joystick_0;
+
+game_frame game_frame
+(
+  .clk   ( clk_sys         ),
+  .ce    ( ce_cpu          ),
+  .frame ( game_frame_tick )
+);
+
+macro_player #(
+  .REGION ( 4'h9 )
+) macro_player
+(
+  .clk_74a              ( clk_74a                                       ),
+  .bridge_wr            ( bridge_wr                                     ),
+  .bridge_endian_little ( bridge_endian_little                          ),
+  .bridge_addr          ( bridge_addr                                   ),
+  .bridge_wr_data       ( bridge_wr_data                                ),
+  .clk_sys              ( clk_sys                                       ),
+  .reset                ( reset | ~loading_done                         ),
+  .frame                ( game_frame_tick                               ),
+  .trigger              ( cont1_key_s[6] & cont1_key_s[14] & ~sgb_extra ),
+  .abort                ( rewinding                                     ),
+  .active               ( macro_active                                  ),
+  .keys                 ( macro_keys                                    )
+);
+
+macro_pad macro_pad
+(
+  .pad      ( joystick_pad ),
+  .active   ( macro_active ),
+  .keys     ( macro_keys   ),
+  .joystick ( joystick_0   )
+);
 wire [7:0] joystick_1 = {cont2_key_s[15], cont2_key_s[14], cont2_key_s[5], cont2_key_s[4], cont2_key_s[0], cont2_key_s[1], cont2_key_s[2], cont2_key_s[3]} | joystick_extra;
 wire [7:0] joystick_2 = {cont3_key_s[15], cont3_key_s[14], cont3_key_s[5], cont3_key_s[4], cont3_key_s[0], cont3_key_s[1], cont3_key_s[2], cont3_key_s[3]};
 wire [7:0] joystick_3 = {cont4_key_s[15], cont4_key_s[14], cont4_key_s[5], cont4_key_s[4], cont4_key_s[0], cont4_key_s[1], cont4_key_s[2], cont4_key_s[3]};
@@ -2261,8 +2307,21 @@ always_ff @(posedge clk_sys) begin : ffwd
   if (ff_button & ~last_ffw) ff_toggle_state <= ~ff_toggle_state;
   if (~ff_toggle | ioctl_download) ff_toggle_state <= 0;
 
-  fast_forward <= ff_en & ~ioctl_download & (ff_toggle ? ff_toggle_state : ff_button);
+  fast_forward <= ff_en & ~ioctl_download & ~link_hold & (ff_toggle ? ff_toggle_state : ff_button);
 end
+
+///////////////////////////// Link hold /////////////////////////////////
+
+// While the game exchanges bytes with another console, fast forward, slow motion and rewind
+// rest, as in GBA Plus (link_hold.sv).
+link_hold link_hold_ctrl
+(
+  .clk     ( clk_sys               ),
+  .reset   ( reset | ~loading_done ),
+  .partner ( link_partner          ),
+  .frame   ( game_frame_tick       ),
+  .hold    ( link_hold             )
+);
 
 assign video_unsynced = ff_on | fast_forward | rewinding; // fast forward, slow motion, rewind, boot ROM run
 

@@ -17,7 +17,7 @@ the GB BIOS in `/Assets/gb/common` named "gb_bios.bin", the SGB BIOS in `/Assets
 ROMs should be placed in `/Assets/gbc/common`, and `/Assets/gb/common`
 
 ## Controls and settings
-Buttons: Y = Fast Forward, X = Rewind, L + R = Load Last Memory. Buttons and the settings GBA Plus also
+Buttons: Y = Fast Forward, X = Rewind, Select + X = start or stop the macro, L + R = Load Last Memory. Buttons and the settings GBA Plus also
 has (Fast Forward Mode and Speed, Picture Brightness, Fill Screen, Show Time, Protect Cartridge Save)
 carry the same names and come in the same order as there.
 
@@ -97,6 +97,28 @@ codes are written into the game's RAM every frame and do not check anything: a c
 version can damage the save, on a cartridge too. The cheat engine comes from
 [kroy-the-rabbit/openfpga-GBC-cheats](https://github.com/kroy-the-rabbit/openfpga-GBC-cheats).
 
+### Macros
+Select + X plays a button sequence you wrote yourself, for example a soft reset up to an encounter.
+Select + X again stops it, and so do rewind and **Reset Core**. While it plays, the buttons of the
+game are the macro's and your own are ignored. The macro player comes from GBA Plus.
+
+Write the sequence as text on the converter page `tools/macro/index.html` (open it in a browser),
+and copy the `macro.bin` it gives you to `/Assets/gbc/florianalber.GBCPlus/` (for GB Plus to
+`/Assets/gb/florianalber.GBPlus/`). The data slot **Macro** in the menu loads another file while
+the game runs. One line is one step:
+
+```
+ABSE 300   # soft reset (A+B+Start+Select), then wait 300 frames
+A 120      # tap A, wait 120 frames
+?63        # wait a random 0 to 63 frames, so the result is not the same every time
+*^ 30      # hold up for 30 frames
+```
+
+`S` is Start, `E` Select, `^ V < >` the D-pad. Waits count frames of the game (60 are a second), so
+a macro keeps its timing in fast forward and slow motion. A tap lasts 4 frames, a file holds up to
+255 steps. The times in `tools/macro/encounter-crystal.txt` are estimates: adjust them to your
+game. A `macro.bin` made for GBA Plus plays here too; L and R in it do nothing.
+
 ### Tilt (Kirby Tilt 'n' Tumble)
 For MBC7 games from the SD card, the left stick of a docked controller with analog sticks tilts the
 game; otherwise the D-pad does (smoothly, full tilt after about 0.2 s). A real Kirby Tilt 'n' Tumble
@@ -129,6 +151,12 @@ send then). Like every Memory on a cartridge, it does not change the cartridge's
 The cartridge slot has power also when a ROM runs from the SD card, as before budude2's 1.4.0: a rumble
 cartridge works, and so does a link cable that needs 5 V (Game Boy Color cable).
 
+### Link cable
+While the game exchanges data with another console, and for about a second after, fast forward,
+slow motion and rewind are off, as in GBA Plus. Rewind stops the core for a few milliseconds four
+times a second to take its snapshot, and a byte the other console sends in that time would be lost.
+A game played alone never notices.
+
 ### Always on and buttons
 Always on, without a setting: Rewind, rumble, the copy of a cartridge's save to the SD card, and a quick start: the boot ROM runs silently at full speed behind a black screen, so the game appears after about half a second instead of after the logo. It still sets the colours for Game Boy games on the GBC.
 
@@ -154,6 +182,7 @@ the game's title and the percentage; "SAVE > SD" while the save goes to the SD c
 * Fast forward 2x/3x, slow motion 0.5x, rewind
 * Memories of a cartridge kept over a restart ("Load Last Memory")
 * Cheats (Game Genie, GameShark), also with Cheat Manager, autofire
+* Macros: Select + X plays a button sequence from a file
 * Link cable, with the fast mode of the Game Boy Color (GBC)
 * Tilt for MBC7 games, also from the sensor of an EverDrive GBA PRO in the slot (GBC), Super Game Boy extra buttons (GB)
 

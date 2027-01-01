@@ -1,0 +1,11 @@
+# one button per step, in the order tb_macro_pad.sv expects
+A 2
+B 2
+E 2
+S 2
+> 2
+< 2
+^ 2
+V 2
+ABSE 2
+*A 20

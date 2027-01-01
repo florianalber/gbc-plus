@@ -11,6 +11,8 @@ decodes them in Verilog, and nothing but this check ties the two together:
                  every one of them has its "Fill Screen" twin
   data.json      the slot "Play Time" sits where core_top.sv tells the Pocket its size, and at
                  the bridge address the play clock listens to
+                 the slot "Macro" is the file the macro player takes: its bridge address, and
+                 its id is the one core_top.sv does not take for a game being loaded
   info.txt       one line for each setting, within what the Pocket shows
 """
 
@@ -191,6 +193,34 @@ def check_play_time(core: str, isgbc: int, folder: Path, top: str) -> None:
     print(f"{core}: Play Time is data slot {index} at {entry['address']}")
 
 
+def check_macro(core: str, folder: Path, top: str) -> None:
+    slots = json.loads((folder / "data.json").read_text())["data"]["data_slots"]
+    entry = next((s for s in slots if s["name"] == "Macro"), None)
+    if entry is None:
+        fail(f"{core}: data.json has no slot 'Macro'")
+        return
+    region = re.search(r"macro_player #\(\s*\.REGION\s*\(\s*4'h([0-9A-F])\s*\)", top)
+    if not region:
+        fail("core_top.sv: the region of macro_player not found")
+        return
+    nibble = int(region.group(1), 16)
+    if number(entry["address"]) != nibble << 28:
+        fail(f"{core}: 'Macro' is at {entry['address']}, macro_player listens at {nibble << 28:#010x}")
+    if nibble in {number(s["address"]) >> 28 for s in slots if s is not entry}:
+        fail(f"{core}: another data slot shares the bridge region of 'Macro'")
+    # loaded from the menu while a game runs: the core must not take it for a new game
+    spared = re.search(r"ioctl_download <= 1;", top)
+    line = top[top.rfind("if      (dataslot_requestwrite", 0, spared.start()):spared.start()] if spared else ""
+    if f"dataslot_requestwrite_id != 16'd{entry['id']}" not in line:
+        fail(f"{core}: loading 'Macro' (id {entry['id']}) would hold the game as a ROM download does")
+    params = number(entry["parameters"])
+    if not params & 1 or not params & 2 or entry.get("filename") != "macro.bin":
+        fail(f"{core}: 'Macro' must be a file of the core, macro.bin, that the menu can load")
+    if number(entry["size_maximum"]) != 0x400:
+        fail(f"{core}: 'Macro' holds 256 steps of four bytes, not {entry['size_maximum']}")
+    print(f"{core}: Macro is data slot id {entry['id']} at {entry['address']}")
+
+
 def check_info(core: str, folder: Path, entries: list[dict]) -> None:
     text = (folder / "info.txt").read_text()
     lines = text.splitlines()
@@ -220,6 +250,7 @@ def main() -> int:
         used |= addresses
         check_video(core, isgbc, folder, select)
         check_play_time(core, isgbc, folder, top)
+        check_macro(core, folder, top)
         check_info(core, folder, menus[core])
     for address in sorted(set(regs) - used):
         fail(f"core_top.sv takes a setting at {address:#010x} that no menu writes")

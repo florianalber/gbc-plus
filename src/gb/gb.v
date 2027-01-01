@@ -99,6 +99,7 @@ module gb #(
 	output serial_clk_out,
 	input  serial_data_in,
 	output serial_data_out,
+	output link_partner,   // a byte was exchanged with another console (link.v)
 	
 	// savestates
 	input  [7:0] cart_ram_size,
@@ -505,6 +506,7 @@ link link (
   .sc_start(sc_start),
   .sc_int_clock(sc_shiftclock),
   .sc_fast(sc_fast),
+  .partner(link_partner),
 	
   .SaveStateBus_Din  (SaveStateBus_Din ), 
   .SaveStateBus_Adr  (SaveStateBus_Adr ),

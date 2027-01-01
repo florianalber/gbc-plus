@@ -761,6 +761,10 @@ set_global_assignment -name SYSTEMVERILOG_FILE gb/mem_mirror.sv
 set_global_assignment -name SYSTEMVERILOG_FILE gb/cheat_file.sv
 set_global_assignment -name SYSTEMVERILOG_FILE gb/screen_overlay.sv
 set_global_assignment -name SYSTEMVERILOG_FILE gb/picture_dim.sv
+set_global_assignment -name SYSTEMVERILOG_FILE gb/game_frame.sv
+set_global_assignment -name SYSTEMVERILOG_FILE gb/link_hold.sv
+set_global_assignment -name SYSTEMVERILOG_FILE gb/macro_pad.sv
+set_global_assignment -name SYSTEMVERILOG_FILE gb/macro_player.sv
 set_global_assignment -name SYSTEMVERILOG_FILE gb/play_clock.sv
 set_global_assignment -name SYSTEMVERILOG_FILE gb/scaler_slot.sv
 set_global_assignment -name SYSTEMVERILOG_FILE gb/time_told.sv
