@@ -5,6 +5,8 @@ Reads the table "Fitter RAM Summary" in ap_core.fit.rpt. RAM blocks are the scar
 these cores (308 in the FPGA). Quartus cuts a memory into slices of up to 8,192 words, and at
 that depth a block holds one bit of a word; at 2,048 words it holds five. The attribute
 `max_depth` on a memory chooses the slice, see the picture buffer in src/gb/lcd.v.
+
+With --expect it checks instead that memories are in that table at all, see src/gb/cheat_file.sv.
 """
 
 from __future__ import annotations
@@ -49,12 +51,22 @@ def short(name: str) -> str:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("report", type=Path, nargs="?", default=Path("src/output_files/ap_core.fit.rpt"))
+    parser.add_argument("--expect", action="append", default=[], metavar="TEXT",
+                        help="instead of the table: fail unless a memory whose path contains TEXT is in the report "
+                             "(Quartus can build a small memory from flip-flops without a message)")
     args = parser.parse_args()
     header, rows = table(args.report.read_text(encoding="utf-8", errors="replace"))
     column = next((i for i, name in enumerate(header) if "M10K" in name), None)
     if column is None:
         print(f"no table '{TITLE}' with a column of M10K blocks in {args.report}")
         return 1
+    if args.expect:
+        missing = [text for text in args.expect if not any(text in row[0] for row in rows)]
+        for text in args.expect:
+            print(f"{'MISSING' if text in missing else 'ok':8}{text}")
+        if missing:
+            print("not in the fit's list of RAMs: built from flip-flops, or no longer in the design")
+        return 1 if missing else 0
     size = header.index("Size") if "Size" in header else None
     found = []
     for row in rows:
