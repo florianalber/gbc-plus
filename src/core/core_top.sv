@@ -328,6 +328,7 @@ wire    [31:0]  target_buffer_param_struct = cf_active  ? 32'h68000000 :        
 wire    [31:0]  target_buffer_resp_struct  = 32'h68000000; // "get filename" struct
 wire    [31:0]  cf_struct_data;
 wire    [31:0]  backup_rd_data, mirror_rd_data, mirror_struct_data;
+wire    [31:0]  playtime_rd_data;   // the record of the total play time (play_clock.sv)
     
 // bridge data slot access
 // synchronous to clk_74a
@@ -456,6 +457,7 @@ always_comb begin
     32'h5xxxxxxx: begin bridge_rd_data = mirror_rd_data;              end
     32'h68xxxxxx: begin bridge_rd_data = cf_struct_data;              end
     32'h6xxxxxxx: begin bridge_rd_data = mirror_struct_data;          end
+    32'h8xxxxxxx: begin bridge_rd_data = playtime_rd_data;            end
     32'hF8xxxxxx: begin bridge_rd_data = cmd_bridge_rd_data;          end
     32'hF1000000: begin bridge_rd_data = int_bridge_read_data;        end
     32'hF2000000: begin bridge_rd_data = int_bridge_read_data;        end
@@ -466,6 +468,8 @@ always_comb begin
     32'hF9000000: begin bridge_rd_data = int_bridge_read_data;        end
     32'hFA000000: begin bridge_rd_data = int_bridge_read_data;        end
     32'hFB000000: begin bridge_rd_data = int_bridge_read_data;        end
+    32'hFC000000: begin bridge_rd_data = int_bridge_read_data;        end
+    32'hFD000000: begin bridge_rd_data = int_bridge_read_data;        end
     default:      begin bridge_rd_data = 0;                           end
   endcase
 end
@@ -482,6 +486,8 @@ reg        gb_colors_set = 1'b0; // GB Game Colors (GBC core): 0 = GBC, 1 = pale
 reg  [2:0] margin_set    = 3'd0; // Margin: 0 off, 1 white, 2 grey, 3 black, 4 white + grey, 5 white + black
 reg  [8:0] tilt_percent  = 9'd0;   // Tilt Sensitivity % (EverDrive GBA PRO sensor for MBC7), 0 = sensor off (default)
 reg  [2:0] brightness_set = 3'd0; // Picture Brightness: 0 100 %, 1 50 %, 2 25 %, 3 10 %, 4 5 %
+reg        fill_screen_set = 1'b0; // Fill Screen: 1 = the picture is stretched over the whole screen (a TV in the Dock)
+reg  [1:0] time_mode_set = 2'd0; // Show Time, text in the corner: 0 none, 1 clock, 2 this session, 3 total play time
 wire       sgb_extra_74;         // Super Game Boy extra buttons in use: X/Y/L/R belong to the game
 wire       mirror_finished, mirror_on_74;
 wire       lr_both = cont1_key[8] & cont1_key[9];
@@ -509,6 +515,8 @@ always_ff @(posedge clk_74a) begin
       32'hF9000000: begin margin_set     <= bridge_wr_data[2:0];              end //! Margin (F8 is the command bridge)
       32'hFA000000: begin brightness_set <= bridge_wr_data[2:0];              end //! Picture Brightness
       32'hFB000000: begin tilt_percent   <= bridge_wr_data[8:0];              end //! Tilt Sensitivity
+      32'hFC000000: begin fill_screen_set <= bridge_wr_data[0];               end //! Fill Screen
+      32'hFD000000: begin time_mode_set  <= bridge_wr_data[1:0];              end //! Show Time
     endcase
   end
 
@@ -523,6 +531,8 @@ always_ff @(posedge clk_74a) begin
       32'hF9000000: begin int_bridge_read_data  <= {29'd0, margin_set};   end
       32'hFA000000: begin int_bridge_read_data  <= {29'd0, brightness_set}; end
       32'hFB000000: begin int_bridge_read_data  <= {23'd0, tilt_percent}; end
+      32'hFC000000: begin int_bridge_read_data  <= {31'd0, fill_screen_set}; end
+      32'hFD000000: begin int_bridge_read_data  <= {30'd0, time_mode_set}; end
     endcase
   end
 end
@@ -656,7 +666,9 @@ logic [16:0] bk_addr;
 logic [15:0] bk_data, bk_q;
 logic [31:0] save_rd_data, loaded_save_size;
 
-save_handler save_handler
+save_handler #(
+  .PLAYTIME_INDEX ( `isgbc ? 8 : 10 )   // data.json: position of the slot "Play Time"
+) save_handler
 (
   .clk_74a              ( clk_74a                         ),
   .clk_sys              ( clk_sys                         ),
@@ -2044,6 +2056,49 @@ wire load_on_v, save_phase_v;
 synch_3 s15 (cart_physical_mode & (~cart_dumped | backup_req), load_on_v, clk_vid);
 synch_3 s17 (cart_physical_mode & cart_dumped & backup_req, save_phase_v, clk_vid);
 
+// Show Time (play_clock.sv): the time of day, the time since the core was started or the total
+// play time of the game as a short text in the top left corner. Play time runs while the game
+// is out of reset and the Pocket's menu is closed. The total lives in a file of 16 bytes next
+// to the save (data slot "Play Time", bridge 0x8xxxxxxx); a physical cartridge has no file,
+// its total starts at zero with every start.
+reg  game_running = 1'b0;
+always_ff @(posedge clk_sys) game_running <= ~reset;
+wire game_running_74;
+synch_3 s26 (game_running, game_running_74, clk_74a);
+
+// core_bridge_cmd keeps rtc_valid high once the Pocket has told the time; the clock takes one
+// clock of it (time_told.sv).
+wire rtc_told;
+time_told time_told
+(
+  .clk               ( clk_74a           ),
+  .rtc_valid         ( rtc_valid         ),
+  .rtc_epoch_seconds ( rtc_epoch_seconds ),
+  .told              ( rtc_told          )
+);
+
+// The text changes once a minute at most and the overlay takes it once per frame, so it
+// crosses to the video clock without a synchronizer.
+wire [2:0]  time_len;
+wire [23:0] time_txt;
+play_clock #(
+  .REGION ( 4'h8 )
+) play_clock
+(
+  .clk            ( clk_74a                            ),
+  .mode           ( time_mode_set                      ),
+  .rtc_valid      ( rtc_told                           ),
+  .rtc_time_bcd   ( rtc_time_bcd[23:0]                 ),
+  .running        ( game_running_74 & ~osnotify_inmenu ),
+  .bridge_wr      ( bridge_wr                          ),
+  .bridge_rd      ( bridge_rd                          ),
+  .bridge_addr    ( bridge_addr                        ),
+  .bridge_wr_data ( bridge_wr_data                     ),
+  .bridge_rd_data ( playtime_rd_data                   ),
+  .disp_len       ( time_len                           ),
+  .disp_txt       ( time_txt                           )
+);
+
 wire        ovl_px, ovl_dim;
 wire [23:0] ovl_rgb;
 screen_overlay #(
@@ -2051,7 +2106,8 @@ screen_overlay #(
   .GBA      ( 0 ),
   .CRED_N   ( 25 ),
   .CREDIT   ( `isgbc ? "GBC-PLUS BY FLORIAN ALBER" : "GB-PLUS BY FLORIAN ALBER " ),
-  .CRED_LEN ( `isgbc ? 25 : 24 )
+  .CRED_LEN ( `isgbc ? 25 : 24 ),
+  .CLOCK    ( 1 )
 ) screen_overlay
 (
   .clk        ( clk_vid       ),
@@ -2064,6 +2120,8 @@ screen_overlay #(
   .progress   ( dump_frac     ),
   .title      ( cart_title    ),
   .state      ( ind_state     ),
+  .time_len   ( time_len      ),
+  .time_txt   ( time_txt      ),
   .ovl_px     ( ovl_px        ),
   .ovl_rgb    ( ovl_rgb       ),
   .ovl_dim    ( ovl_dim       )
@@ -2111,24 +2169,27 @@ assign video_vs           = video_vs_reg;
 wire [7:0] lum;
 assign lum = (21 * video_rgb_reg[23:16] + 72 * video_rgb_reg[15:8] + 7 * video_rgb_reg[7:0]) / 100;
 
-// Scaler slots (video.json): GBC 0 = 160x144, 1 = 200x180 (margin)
-//                            GB  0 = 160x144, 1 = 256x224 (SGB border), 2 = 200x180 (margin)
+// Scaler slots (video.json): the game alone, with the Super Game Boy border (GB core) and with
+// the margin, and each of them once more for "Fill Screen" (scaler_slot.sv).
+wire fill_screen_v;
+synch_3 s27 (fill_screen_set, fill_screen_v, clk_vid);
+
+wire [10:0] slot_sel;
+scaler_slot #(
+  .ISGBC ( `isgbc )
+) scaler_slot_sel
+(
+  .border ( sgb_border_en & sgb_en ),
+  .margin ( |margin_mode[1:0]      ),
+  .fill   ( fill_screen_v          ),
+  .slot   ( slot_sel               )
+);
+
 logic [23:0] rgb_full;
 always_comb begin
   if(~video_de_reg) begin
-    if(sgb_border_en & sgb_en) begin
-      rgb_full[23:13] = 1;
-      rgb_full[12:3]  = 0;
-      rgb_full[2:0]   = 0;
-    end else if(|margin_mode[1:0]) begin
-      rgb_full[23:13] = `isgbc ? 11'd1 : 11'd2;
-      rgb_full[12:3]  = 0;
-      rgb_full[2:0]   = 0;
-    end else begin
-      rgb_full[23:13] = 0;
-      rgb_full[12:3]  = 0;
-      rgb_full[2:0]   = 0;
-    end
+    // outside the picture: command 0 (set scaler slot) in bits 2:0, the slot in bits 23:13
+    rgb_full = {slot_sel, 13'd0};
   end else begin
     if (load_on_v) begin
       rgb_full = ovl_px ? ovl_rgb : 24'h0;
@@ -2136,10 +2197,10 @@ always_comb begin
       rgb_full = 24'h0;                 // boot ROM: black instead of the sped-up logo
     end else begin
       rgb_full = bw_en ? {lum, lum, lum} : video_rgb_reg;
-      if (ovl_dim)   // outline of the icon: 3/8 of the picture
+      if (ovl_dim)   // outline of the icon, box of the time text: 3/8 of the picture
         rgb_full = {2'b0, rgb_full[23:18], 2'b0, rgb_full[15:10], 2'b0, rgb_full[7:2]}
                  + {3'b0, rgb_full[23:19], 3'b0, rgb_full[15:11], 3'b0, rgb_full[7:3]};
-      if (ovl_px)    // the icon itself
+      if (ovl_px)    // the icon itself, the time text
         rgb_full = ovl_rgb;
     end
   end

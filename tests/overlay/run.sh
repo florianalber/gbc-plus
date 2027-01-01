@@ -1,5 +1,5 @@
 #!/bin/sh
-# Unit test of the loading screen and the indicator. Needs iverilog. Leaves PPM pictures in $OUT
+# Unit test of the loading screen, the indicator and the time text. Needs iverilog. Leaves PPM pictures in $OUT
 # (default /tmp/overlay), converted to PNG if python3 with PIL is there.
 set -e
 cd "$(dirname "$0")"
@@ -10,6 +10,14 @@ TB="$(pwd)/tb_screen_overlay.sv"
 iverilog -g2012 -o "$OUT/tb" "$TB" "$SRC/screen_overlay.sv" "$SRC/screen_overlay_rom.sv"
 (cd "$OUT" && vvp tb | grep -E "^(ok|FAIL|PASS)") | tee "$OUT/log"
 grep -q '^PASS' "$OUT/log"
+# the time text ("Show Time"): the game alone, with the margin, with a Super Game Boy border
+for size in "160 144" "200 180" "256 224"; do
+  set -- $size
+  iverilog -g2012 -P tb_overlay_time.W=$1 -P tb_overlay_time.H=$2 -o "$OUT/tb_time" \
+    "$(pwd)/tb_overlay_time.sv" "$SRC/screen_overlay.sv" "$SRC/screen_overlay_rom.sv"
+  vvp -n "$OUT/tb_time" | tee "$OUT/log_time"
+  grep -q '^PASS' "$OUT/log_time"
+done
 python3 -c "
 import glob,sys
 from PIL import Image

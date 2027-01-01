@@ -17,31 +17,58 @@ the GB BIOS in `/Assets/gb/common` named "gb_bios.bin", the SGB BIOS in `/Assets
 ROMs should be placed in `/Assets/gbc/common`, and `/Assets/gb/common`
 
 ## Controls and settings
-The menu follows GBA Plus: same names, same order.
+Buttons: Y = Fast Forward, X = Rewind, L + R = Load Last Memory. Buttons and the settings GBA Plus also
+has (Fast Forward Mode and Speed, Picture Brightness, Fill Screen, Show Time, Protect Cartridge Save)
+carry the same names and come in the same order as there.
 
-* **Fast Forward Mode**: Hold (default) or Toggle.
-* **Fast Forward Speed**: 0.5x (Slow Motion), 2x (default) or 3x. Fast forward and slow motion are silent.
-* **Picture Brightness**: 100% (default), 50%, 25%, 10% or 5%. Makes the picture darker than the Pocket's
-  lowest backlight step. It scales the colours, so black stays as bright as the backlight makes it, dark
+| Setting | What it does | Options (default first) |
+| --- | --- | --- |
+| Reset Core | Starts the game again from the beginning. | |
+| Load Last Memory | Play Cartridge (Copy ROM): loads the last Memory made for this cartridge, also after a restart. | |
+| Fast Forward Mode | How the Y button works: fast forward runs while you hold Y, or Y switches it on and off. | Hold, Toggle |
+| Fast Forward Speed | How fast the game runs on the Y button. 0.5x is slow motion. | 2x, 3x, 0.5x (Slow Motion) |
+| Picture Brightness | Makes the picture darker than the Pocket's lowest brightness step, for playing in the dark. | 100%, 50%, 25%, 10%, 5% |
+| Fill Screen | Stretches the picture over the whole TV while the Pocket sits in the Dock. Off keeps the shape of the Game Boy's screen there. | Off, On |
+| Show Time | Small digits in the top left corner: the time of day, the time you have played since the core was started, or the total play time of the game. | Off, Clock, This Session, Total Play Time |
+| Color Correction (GBC) | On shows softer colours, as the screen of a Game Boy Color does. Off shows the game's own colours. | Off, On |
+| GB Game Colors (GBC) | Colours of Game Boy games: the ones the boot ROM picks, or the four colours of a palette file. | GBC, Palette File |
+| Enable SGB (GB) | Super Game Boy: colours, borders and extra functions of the games made for it. Restarts the game. | off, on |
+| Enable Border (GB) | Shows the Super Game Boy border around the picture. | on, off |
+| Custom Palette (GB) | Shows the game in the four colours of a palette file instead of grey. | Auto, Off, Force |
+| Margin | A smaller picture with a frame around it, as the screen of the original Game Boy has. | Off, White, Grey, Black, White + Grey, White + Black |
+| Autofire | A held A or B is pressed and released again and again. | Off, A, B, A + B |
+| Tilt Sensitivity % (GBC) | Tilt for Kirby Tilt 'n' Tumble from an EverDrive GBA PRO in the cartridge slot. 0 is off. | 0, up to 200 |
+| Cheats | Applies the codes of a loaded cheat file, or switches them all off. | on, off |
+| Cartridge Mode | Play Cartridge: Copy ROM copies the game into the Pocket first. Direct plays from the cartridge itself, for reproduction cartridges that save to flash. | Copy ROM, Direct (repro) |
+| Protect Cartridge Save | Play Cartridge: the core never writes to the save of your cartridge. The game cannot save while it is on. | off, on |
+
+The Pocket's menu cannot show explanations. The core's info text on the Pocket (`info.txt`) has the
+same list with one line for each setting.
+
+Notes:
+
+* Fast forward and slow motion are silent.
+* **Picture Brightness** scales the colours, so black stays as bright as the backlight makes it, dark
   scenes lose contrast and the battery lasts no longer.
-* **Color Correction** (GBC): Off (default) shows the game's own colours.
-* **Enable SGB**, **Enable Border**, **Custom Palette** (GB).
-* **Cartridge Mode**: Copy ROM (default) or Direct (repro).
-* **Protect Cartridge Save**: no writes reach the cartridge's save RAM.
-* **Load Last Memory** (Play Cartridge, Copy ROM): loads the last Memory made for this cartridge.
-* **GB Game Colors** (GBC): GBC (default) keeps the colours the boot ROM picks for a Game Boy game;
-  Palette File shows Game Boy games in the four colours of a `.gbp` file (data slot **Palette**, the
-  file is remembered; without one the green of the original Game Boy).
-* **Margin**: Off (default), White, Grey, Black, White + Grey or White + Black. Puts a border around the
-  picture (20 pixels left and right, 18 above and below), as the screen of the original Game Boy has;
-  the picture is shown at 8x instead of 10x. In the two-colour options a white line of one pixel runs
+* **Fill Screen** only changes the shape the Pocket's scaler draws the picture in; nothing is cut off.
+  On the Pocket itself the picture fills the screen anyway, so the setting shows there only with a
+  Super Game Boy border, which gets a little taller.
+* **Show Time**: Clock is the time of day, taken from the Pocket when the core starts. This Session
+  counts from the start of the core, up to 99:59. Total Play Time adds up all sessions of a game, up
+  to 999 hours; it is kept in a 16-byte file next to the save, `/Saves/<gbc|gb>/common/<game>.time`.
+  Play time stands still while the Pocket's menu is open. With Play Cartridge there is no such file:
+  the total starts at zero with every start. With a margin or a border the digits sit in it.
+* **GB Game Colors** (GBC): Palette File shows Game Boy games in the four colours of a `.gbp` file
+  (data slot **Palette**, the file is remembered; without one the green of the original Game Boy).
+* **Margin** puts a border around the picture (20 pixels left and right, 18 above and below); the
+  picture is shown at 8x instead of 10x. In the two-colour options a white line of one pixel runs
   next to the picture. For Game Boy games the colours are shades of the palette. A Super Game Boy
   border takes its place. The margin comes from
   [GrouchoGlasses42/openfpga-GBC](https://github.com/GrouchoGlasses42/openfpga-GBC), the idea from
   u/blickblocks.
-* **Autofire**: Off (default), A, B or A + B. A held button is pressed and released every second
-  frame of the game (15 times a second at normal speed).
-* **Cheats**: on (default) applies the codes of a loaded cheat file, off switches them all off.
+* **Autofire** presses and releases a held button every second frame of the game (15 times a second
+  at normal speed).
+* **Show Time** follows GBA Plus; the idea of the three displays comes from BitBird GBA by kewalker.
 
 ### Cheats
 Game Genie and GameShark codes from libretro `.cht` files. Put the file next to the ROM and name it
@@ -105,8 +132,6 @@ cartridge works, and so does a link cable that needs 5 V (Game Boy Color cable).
 ### Always on and buttons
 Always on, without a setting: Rewind, rumble, the copy of a cartridge's save to the SD card, and a quick start: the boot ROM runs silently at full speed behind a black screen, so the game appears after about half a second instead of after the logo. It still sets the colours for Game Boy games on the GBC.
 
-Buttons: Y = Fast Forward, X = Rewind, as in GBA Plus.
-
 While Fast Forward, slow motion or rewind is on, a small icon shows in the top right corner:
 two arrows for 2x, three for 3x, a hollow one for 0.5x, orange arrows back for rewind.
 With Play Cartridge, a loading screen shows a pixel cartridge that fills up as the ROM is copied,
@@ -121,6 +146,8 @@ the game's title and the percentage; "SAVE > SD" while the save goes to the SD c
 * Custom Borders (SGB)
 * Margin around the picture
 * Picture darker than the Pocket's lowest backlight step ("Picture Brightness")
+* Picture stretched over the whole TV in the Dock ("Fill Screen")
+* Clock, session time and total play time in the picture ("Show Time")
 * Custom Palettes (`.gbp` files, in both cores)
 * Save States and Sleep
 * External Cartridges (ROM copied to memory, save RAM live on the cartridge, backup on the SD card at every start: eight recent ones and eight that last about half a year)
