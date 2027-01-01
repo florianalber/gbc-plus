@@ -28,7 +28,8 @@ module mappers(
 
 	input         isGBC_game,
 
-	input  [15:0] joystick_analog_0,
+	input  [15:0] accel_x,
+	input  [15:0] accel_y,
 
 	input         ce_32k,
 	input  [32:0] RTC_time,
@@ -290,8 +291,8 @@ mbc7 map_mbc7 (
 	.savestate_data2  ( savestate_data2 ),
 	.savestate_back2_b( savestate_back2_b ),
 
-	.joystick_analog_x  ( joystick_analog_0[7:0] ),
-	.joystick_analog_y  ( joystick_analog_0[15:8] ),
+	.accel_x          ( accel_x ),
+	.accel_y          ( accel_y ),
 
 	.has_ram          ( has_ram  ),
 	.ram_mask         ( ram_mask ),

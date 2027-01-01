@@ -48,7 +48,9 @@ module cart_top (
 
 	input  [7:0]  rom_di,
 
-	input  [15:0] joystick_analog_0,
+	input  [15:0] accel_x,          // MBC7 accelerometer, 81D0h = level
+	input  [15:0] accel_y,
+	output        is_mbc7,
 
 	input         ce_32k,
 	input  [32:0] RTC_time,
@@ -130,7 +132,8 @@ mappers mappers (
 
 	.isGBC_game ( isGBC_game ),
 
-	.joystick_analog_0 ( joystick_analog_0 ),
+	.accel_x           ( accel_x          ),
+	.accel_y           ( accel_y          ),
 
 	.ce_32k            ( ce_32k           ),
 	.RTC_time          ( RTC_time         ),
@@ -231,6 +234,7 @@ wire mbc30 = mbc3 && ( (cart_rom_size == 7) || (cart_ram_size == 5) );
 wire mbc5 = (cart_mbc_type == 25) || (cart_mbc_type == 26) || (cart_mbc_type == 27) || (cart_mbc_type == 28) || (cart_mbc_type == 29) || (cart_mbc_type == 30);
 wire mbc6 = (cart_mbc_type == 32);
 wire mbc7 = (cart_mbc_type == 34);
+assign is_mbc7 = mbc7;
 wire rocket = (cart_mbc_type == 151) || (cart_mbc_type == 153);
 wire megaduck_en = (cart_mbc_type == 250); // Use a wire to ensure enable is load while loading
 wire gb_camera = (cart_mbc_type == 252);

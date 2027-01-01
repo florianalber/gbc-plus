@@ -12,8 +12,8 @@ module mbc7 (
 	input  [63:0] savestate_data2,
 	inout  [63:0] savestate_back2_b,
 
-	input  [7:0]  joystick_analog_x,
-	input  [7:0]  joystick_analog_y,
+	input  [15:0] accel_x,          // accelerometer reading, 81D0h = level
+	input  [15:0] accel_y,
 
 	input         has_ram,
 	input   [3:0] ram_mask,
@@ -123,8 +123,8 @@ always @(posedge clk_sys) begin
 						end
 					1: if (cart_di == 8'hAA && ~accel_latched) begin
 							accel_latched <= 1'b1;
-							accelerometer_x <= 16'h81D0 - $signed(joystick_analog_x);
-							accelerometer_y <= 16'h81D0 - $signed(joystick_analog_y);
+							accelerometer_x <= accel_x;
+							accelerometer_y <= accel_y;
 						end
 					8: { eeprom_cs, eeprom_clk, eeprom_di } <= { cart_di[7:6], cart_di[1] };
 				 endcase

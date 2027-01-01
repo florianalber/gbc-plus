@@ -465,6 +465,7 @@ always_comb begin
     32'hF7000000: begin bridge_rd_data = int_bridge_read_data;        end
     32'hF9000000: begin bridge_rd_data = int_bridge_read_data;        end
     32'hFA000000: begin bridge_rd_data = int_bridge_read_data;        end
+    32'hFB000000: begin bridge_rd_data = int_bridge_read_data;        end
     default:      begin bridge_rd_data = 0;                           end
   endcase
 end
@@ -479,6 +480,7 @@ reg        cheats_set    = 1'b1; // Cheats: on = the codes of a loaded .cht file
 reg  [1:0] autofire_set  = 2'd0; // Autofire: 0 off, 1 A, 2 B, 3 A+B
 reg        gb_colors_set = 1'b0; // GB Game Colors (GBC core): 0 = GBC, 1 = palette file (.gbp)
 reg  [2:0] margin_set    = 3'd0; // Margin: 0 off, 1 white, 2 grey, 3 black, 4 white + grey, 5 white + black
+reg  [8:0] tilt_percent  = 9'd0;   // Tilt Sensitivity % (EverDrive GBA PRO sensor for MBC7), 0 = sensor off (default)
 reg  [2:0] brightness_set = 3'd0; // Picture Brightness: 0 100 %, 1 50 %, 2 25 %, 3 10 %, 4 5 %
 wire       sgb_extra_74;         // Super Game Boy extra buttons in use: X/Y/L/R belong to the game
 wire       mirror_finished, mirror_on_74;
@@ -506,6 +508,7 @@ always_ff @(posedge clk_74a) begin
       32'hF7000000: begin gb_colors_set  <= bridge_wr_data[0];                end //! GB Game Colors
       32'hF9000000: begin margin_set     <= bridge_wr_data[2:0];              end //! Margin (F8 is the command bridge)
       32'hFA000000: begin brightness_set <= bridge_wr_data[2:0];              end //! Picture Brightness
+      32'hFB000000: begin tilt_percent   <= bridge_wr_data[8:0];              end //! Tilt Sensitivity
     endcase
   end
 
@@ -519,6 +522,7 @@ always_ff @(posedge clk_74a) begin
       32'hF7000000: begin int_bridge_read_data  <= {31'd0, gb_colors_set}; end
       32'hF9000000: begin int_bridge_read_data  <= {29'd0, margin_set};   end
       32'hFA000000: begin int_bridge_read_data  <= {29'd0, brightness_set}; end
+      32'hFB000000: begin int_bridge_read_data  <= {23'd0, tilt_percent}; end
     endcase
   end
 end
@@ -589,6 +593,8 @@ logic [1:0] ff_speed;
 logic ff_toggle, cart_protect, rewind_en, cart_backup_en, cart_direct_en;
 logic cart_direct = 0;   // this Play Cartridge session runs on the live bus, latched at its start
 logic [1:0] tint;
+logic [8:0] tilt_percent_s;
+synch_3 #(.WIDTH(9)) s_tilt (tilt_percent, tilt_percent_s, clk_sys);
 
 always_comb begin
   // These settings trigger a reset
@@ -1205,20 +1211,117 @@ assign cart_wait_n = 1'b1;
 assign cart_do = cart_cram_live ? (ffc_valid ? ffc_q : cart_tran_bank1) : cart_do_backend;
 assign cart_oe = cart_cram_live ? 1'b1            : cart_direct ? 1'b0 : cart_oe_backend;
 
-assign cart_tran_bank3     = bm_busy     ? bm_a[7:0]
-                           : cart_access ? cart_addr[7:0] : {6'hzz, rumble_cart_rumble, 1'bz};
-assign cart_tran_bank3_dir = 1'b1;
+// ---- EverDrive GBA PRO tilt sensor for MBC7 (Kirby Tilt 'n' Tumble) ----
+// With a tilt sensitivity above 0 (the menu default is 0, off) and an MBC7 game loaded from SD, edgba_bridge owns
+// the slot and speaks the GBA cartridge bus to an EverDrive GBA PRO, which
+// emulates a Yoshi-style tilt sensor. Its samples feed the MBC7 accelerometer.
+wire        is_mbc7;
+wire [1:0]  edb_cfg_74;
+synch_3 #(.WIDTH(2)) edb_cfg_sync({is_mbc7, osnotify_adapter_play}, edb_cfg_74, clk_74a);
+// Not in the GB core: Kirby Tilt 'n' Tumble is a Game Boy Color game.
+// Pocket powers the cart slot at Reset Exit; a command sent before that is lost.
+reg         edb_enable = 1'b0;
+always @(posedge clk_74a)
+  edb_enable <= (`isgbc != 0) & reset_n & (tilt_percent != 0) & edb_cfg_74[1] & ~edb_cfg_74[0];
+wire        edb_gave_up;
+wire        edb_own = edb_enable & ~edb_gave_up;   // release the slot if no cart answered
 
-assign cart_tran_bank2     = !cart_physical_mode ? 8'hzz
+wire [15:0] edb_ad_out;
+wire        edb_ad_oe;
+wire [7:0]  edb_ahi_out;
+wire        edb_ahi_oe;
+wire        edb_cs_n, edb_rd_n, edb_wr_n, edb_cs2_n;
+wire        edb_tilt_valid, edb_tilt_update;
+wire [11:0] edb_tilt_x, edb_tilt_y;
+
+edgba_bridge edb (
+  .clk         ( clk_74a ),
+  .enable      ( edb_enable ),
+  .auto_setup  ( 1'b1 ),
+  .cfg_tilt    ( 1'b1 ),
+  .cfg_gyro    ( 1'b0 ),
+  .diag        ( 1'b0 ),
+  .host_req    ( 1'b0 ),
+  .host_rnw    ( 1'b1 ),
+  .host_addr   ( 8'h00 ),
+  .host_wdata  ( 16'h0000 ),
+  .host_ack    (  ),
+  .host_rdata  (  ),
+  .ready       (  ),
+  .gave_up     ( edb_gave_up ),
+  .gpio_fwd    (  ),
+  .tilt_x      ( edb_tilt_x ),
+  .tilt_y      ( edb_tilt_y ),
+  .tilt_valid  ( edb_tilt_valid ),
+  .tilt_update ( edb_tilt_update ),
+  .ad_out      ( edb_ad_out ),
+  .ad_oe       ( edb_ad_oe ),
+  .ad_in       ( {cart_tran_bank2, cart_tran_bank3} ),
+  .ahi_out     ( edb_ahi_out ),
+  .ahi_oe      ( edb_ahi_oe ),
+  .ahi_in      ( cart_tran_bank1 ),
+  .cs_n        ( edb_cs_n ),
+  .rd_n        ( edb_rd_n ),
+  .wr_n        ( edb_wr_n ),
+  .cs2_n       ( edb_cs2_n ),
+  .phi         ( )
+);
+
+wire        edb_tilt_valid_s;
+wire [11:0] edb_tilt_x_s, edb_tilt_y_s;
+edgba_tilt_cdc edb_tilt_cdc (
+  .clk_br  ( clk_74a ),
+  .update  ( edb_tilt_update ),
+  .valid   ( edb_tilt_valid ),
+  .x       ( edb_tilt_x ),
+  .y       ( edb_tilt_y ),
+  .clk_dst ( clk_sys ),
+  .valid_s ( edb_tilt_valid_s ),
+  .x_s     ( edb_tilt_x_s ),
+  .y_s     ( edb_tilt_y_s )
+);
+
+logic [15:0] edb_accel_x, edb_accel_y;
+mbc7_tilt tilt_map (
+  .clk     ( clk_sys ),
+  .valid   ( edb_tilt_valid_s ),
+  .tilt_x  ( edb_tilt_x_s ),
+  .tilt_y  ( edb_tilt_y_s ),
+  .inv_x   ( 1'b0 ),
+  .inv_y   ( 1'b0 ),
+  .swap    ( 1'b0 ),
+  .percent ( tilt_percent_s ),
+  .accel_x ( edb_accel_x ),
+  .accel_y ( edb_accel_y )
+);
+
+// The sensor takes over from the D-pad once it answers, but only in the hand: with a
+// docked controller (type 2 and up) the Pocket does not move, so the stick or D-pad tilts.
+wire         edb_tilt_use = edb_tilt_valid_s & (cont1_key_s[31:28] < 4'h2);
+logic [15:0] mbc7_accel_x, mbc7_accel_y;
+always_ff @(posedge clk_sys) begin
+  mbc7_accel_x <= edb_tilt_use ? edb_accel_x : 16'h81D0 - {{8{tilt_x[7]}}, tilt_x};
+  mbc7_accel_y <= edb_tilt_use ? edb_accel_y : 16'h81D0 - {{8{tilt_y[7]}}, tilt_y};
+end
+
+assign cart_tran_bank3     = edb_own     ? (edb_ad_oe ? edb_ad_out[7:0] : 8'hzz)
+                           : bm_busy     ? bm_a[7:0]
+                           : cart_access ? cart_addr[7:0] : {6'hzz, rumble_cart_rumble, 1'bz};
+assign cart_tran_bank3_dir = edb_own ? edb_ad_oe : 1'b1;
+
+assign cart_tran_bank2     = edb_own             ? (edb_ad_oe ? edb_ad_out[15:8] : 8'hzz)
+                           : !cart_physical_mode ? 8'hzz
                            : bm_busy             ? bm_a[15:8] : {cart_a15, cart_addr[14:8]};
-assign cart_tran_bank2_dir = cart_physical_mode;
+assign cart_tran_bank2_dir = edb_own ? edb_ad_oe : cart_physical_mode;
 
 wire cart_data_drive       = bm_busy ? bm_dout_en : cart_write_access;
-assign cart_tran_bank1     = !cart_data_drive ? 8'hzz : bm_busy ? bm_dout : cart_di;
-assign cart_tran_bank1_dir = cart_data_drive;
+assign cart_tran_bank1     = edb_own ? (edb_ahi_oe ? edb_ahi_out : 8'hzz)
+                           : !cart_data_drive ? 8'hzz : bm_busy ? bm_dout : cart_di;
+assign cart_tran_bank1_dir = edb_own ? edb_ahi_oe : cart_data_drive;
 
 // {PHI, /WR, /RD, /CS}
-assign cart_tran_bank0     = !cart_physical_mode ? {1'bz, rumble_cart_wr, 2'hz}
+assign cart_tran_bank0     = edb_own             ? {1'b0, edb_wr_n, edb_rd_n, edb_cs_n}
+                           : !cart_physical_mode ? {1'bz, rumble_cart_wr, 2'hz}
                            : bm_busy             ? {bm_phi, bm_wr_n, bm_rd_n, bm_cs_n}
                            : {cart_phi_pin,
                               cart_access ? ~(cart_wr & cart_stb) : rumble_cart_wr,
@@ -1479,8 +1582,9 @@ end
 wire cart_save_busy = (cart_save_cnt != 0);
 wire cart_save_hold = cart_physical_mode & cart_save_busy & ~cart_hold_cnt[26];
 
-assign cart_tran_pin30       = 1'b0;
-assign cart_tran_pin30_dir   = 1'b0;
+// GBA /CS2 (SRAM space, tilt registers) while the bridge owns the slot
+assign cart_tran_pin30       = edb_own ? edb_cs2_n : 1'b0;
+assign cart_tran_pin30_dir   = edb_own;
 assign cart_pin30_pwroff_reset = 1'b1;
 
 assign cart_tran_pin31       = 1'bz;
@@ -1568,7 +1672,9 @@ cart_top cart
 
   .rom_di                     ( rom_do                  ),
 
-  .joystick_analog_0          ( {tilt_y, tilt_x}        ),
+  .accel_x                    ( mbc7_accel_x            ),
+  .accel_y                    ( mbc7_accel_y            ),
+  .is_mbc7                    ( is_mbc7                 ),
 
   .ce_32k                     ( ce_32k                  ),
   .RTC_time                   ( rtc_data_s              ),
