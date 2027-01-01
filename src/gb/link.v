@@ -25,6 +25,10 @@ module link #(
   output reg sc_start,
   output reg sc_int_clock,
   output reg sc_fast,
+  // One clock enable long: a byte has been exchanged with another console. That is any byte
+  // the other side clocked, and a byte of our own clock that came back as something else
+  // than an open port reads (FF or 00).
+  output reg partner = 1'b0,
   
   	// savestates              
   input  [63:0] SaveStateBus_Din, 
@@ -96,8 +100,10 @@ always @(posedge clk_sys) begin
 
 		sb_r <= sb_in;
 		serial_clk_in_last <= {1'b0,sck_in};
+		partner <= 1'b0;
 	end else if (ce) begin 
 		serial_irq_r <= 1'b0;
+		partner <= 1'b0;
 		if (sel_sc && !cpu_wr_n) begin     //cpu write
 			sc_start <= sc_start_in;
 			sc_int_clock <= sc_int_clock_in;
@@ -127,6 +133,7 @@ always @(posedge clk_sys) begin
 				end
 			end else begin
 				serial_irq_r <= 1'b1;
+				partner <= (sb != 8'hFF) && (sb != 8'h00);
 				sc_start <= 1'b0;
 				serial_clk_div <= div_max;
 				serial_counter <= 4'd8;
@@ -142,6 +149,7 @@ always @(posedge clk_sys) begin
 						sb_r <= {sb[6:0], sin};        // capture bit into sb
 						if (serial_counter == 0) begin            // read in 8 bits?
 							serial_irq_r <= 1'b1;                  // set interrupt, reset counter/sc_start for next read
+							partner <= 1'b1;
 							sc_start <= 1'b0;
 							serial_counter <= 4'd8;
 						end

@@ -4,7 +4,7 @@ GBC Plus (`florianalber.GBCPlus`) and GB Plus (`florianalber.GBPlus`) are built 
 
 ## Unreleased
 
-Not yet tested on a Pocket: Fill Screen, Show Time, the cores with fewer RAM blocks.
+Not yet tested on a Pocket: Fill Screen, Show Time, the cores with fewer RAM blocks, macros, the link hold.
 
 ### Both cores
 - **Show Time** (Off, Clock, This Session, Total Play Time): small digits in the top left corner of the picture, as in GBA Plus. Clock is the time of day, This Session the time since the core was started, Total Play Time the sum of all sessions of a game. The total is kept in a 16-byte file next to the save, `/Saves/<gbc|gb>/common/<game>.time`, for games from a ROM file; with Play Cartridge it starts at zero with every start. The idea of the three displays comes from BitBird GBA by kewalker.
@@ -12,10 +12,14 @@ Not yet tested on a Pocket: Fill Screen, Show Time, the cores with fewer RAM blo
 - The core's info text on the Pocket now explains every setting in one line, and the README lists what each setting does.
 - The cores take fewer of the FPGA's 308 RAM blocks, which leaves room for features; what they do is unchanged. The picture buffer takes 36 blocks instead of 60. Memories keep their format.
 
+- **Macros**, as in GBA Plus: Select + X plays a button sequence from the file `macro.bin`, for example a soft reset up to an encounter; Select + X again, rewind or Reset Core stop it. The sequence is written as text on the converter page `tools/macro/index.html`. The file goes to `/Assets/gbc/florianalber.GBCPlus/` or `/Assets/gb/florianalber.GBPlus/`; the data slot **Macro** in the menu loads another one. A file made for GBA Plus plays too.
+- **Link hold**, as in GBA Plus: while the game exchanges data over the link cable, and for about a second after, fast forward, slow motion and rewind are off. A rewind snapshot stops the core for a few milliseconds, and a byte sent by a console that gives the clock was lost if it fell into such a stop.
+
 ### GBC Plus
 - 246 RAM blocks instead of 283: the memory of the Super Game Boy border, which only GB Plus offers, is no longer built into it.
 
 ### GB Plus
+- The menu no longer offers **SGB BIOS**; its place went to **Macro**, since the Pocket's menu is full. A `sgb_boot.bin` in `/Assets/gb/common` is still loaded at the start, as `gb_bios.bin` is.
 - 229 RAM blocks instead of 285: of the Game Boy Color's 32 KiB of work RAM and two banks of video RAM it now has the 8 KiB and the one bank of a Game Boy. It never used the rest.
 
 ## v1.5.0

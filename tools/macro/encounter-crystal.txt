@@ -1,0 +1,14 @@
+# Pokemon Crystal: soft reset up to an encounter you saved in front of.
+# Convert it on the macro page (tools/macro/index.html) and copy the
+# downloaded macro.bin to /Assets/gbc/florianalber.GBCPlus/ on the SD card
+# (/Assets/gb/florianalber.GBPlus/ for GB Plus).
+# Select + X starts it, Select + X again stops it.
+# Wait times are frames (60 = 1 s) and estimates. Adjust them to your game.
+ABSE 300   # soft reset (A+B+Start+Select), wait for the copyright screen
+A 120      # skip the intro to the title screen
+A 150      # title screen -> menu
+A 90       # Continue
+A 240      # the game loads
+?63        # random 0..63 frames, so the battle does not start on the same frame
+A 120      # talk to it
+A          # start the battle

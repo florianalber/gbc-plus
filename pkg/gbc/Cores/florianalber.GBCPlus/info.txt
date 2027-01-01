@@ -5,7 +5,7 @@ openfpga-GBC, the port of the MiSTer Gameboy core by the MiSTer
 community. Open boot ROMs built in (SameBoy, MIT), no BIOS needed.
 
 Buttons: hold X to rewind, Y is fast forward, L + R loads the last
-Memory of a cartridge.
+Memory of a cartridge, Select + X plays the macro file.
 
 Settings:
 * Load Last Memory: brings back the newest Memory of a cartridge

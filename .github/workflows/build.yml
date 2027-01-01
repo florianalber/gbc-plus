@@ -41,7 +41,7 @@ jobs:
         run: tests/video/run.sh
       - name: Fast forward and slow motion pacer
         run: tests/speed/run.sh
-      - name: Link port
+      - name: Link port and link hold
         run: tests/link/run.sh
       - name: Cheat engine
         run: tests/cheats/run.sh
@@ -53,6 +53,8 @@ jobs:
         run: tests/menu/run.sh
       - name: Work RAM of the Game Boy core
         run: tests/ram/run.sh
+      - name: Macro player
+        run: tests/macro/run.sh
 
   build:
     runs-on: ubuntu-latest

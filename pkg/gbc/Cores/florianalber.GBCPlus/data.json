@@ -88,6 +88,16 @@
         "extensions": ["time"],
         "address": "0x80000000",
         "size_maximum": "0x10"
+      },
+      {
+        "name": "Macro",
+        "id": 24,
+        "required": false,
+        "parameters": "0x203",
+        "filename": "macro.bin",
+        "extensions": ["bin"],
+        "address": "0x90000000",
+        "size_maximum": "0x400"
       }
     ]
   }
