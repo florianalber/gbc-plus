@@ -93,6 +93,52 @@
         ]
       },
       {
+        "name": "Fill Screen",
+        "id": 1020,
+        "type": "list",
+        "enabled": true,
+        "persist": true,
+        "address": "0xFC000000",
+        "defaultval": 0,
+        "options": [
+          {
+            "name": "Off",
+            "value": 0
+          },
+          {
+            "name": "On",
+            "value": 1
+          }
+        ]
+      },
+      {
+        "name": "Show Time",
+        "id": 1021,
+        "type": "list",
+        "enabled": true,
+        "persist": true,
+        "address": "0xFD000000",
+        "defaultval": 0,
+        "options": [
+          {
+            "name": "Off",
+            "value": 0
+          },
+          {
+            "name": "Clock",
+            "value": 1
+          },
+          {
+            "name": "This Session",
+            "value": 2
+          },
+          {
+            "name": "Total Play Time",
+            "value": 3
+          }
+        ]
+      },
+      {
         "name": "Color Correction",
         "id": 29,
         "type": "list",

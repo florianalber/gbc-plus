@@ -1,4 +1,6 @@
-module save_handler (
+module save_handler #(
+  parameter PLAYTIME_INDEX = 8   // position of the slot "Play Time" in data.json, counted from 0
+) (
   input logic          clk_74a,
   input logic          clk_sys,
   input logic          reset,
@@ -90,23 +92,35 @@ module save_handler (
   logic [15:0] rtc_dout;
 
 
+  // The Pocket takes the sizes of the files it writes when the core is left from this table:
+  // the save, and the record of the total play time (play_clock.sv, 16 bytes). The two are
+  // written in turn, all the time. A physical cartridge has no file to name either after.
+  logic dt_playtime = 0;
+
   always_ff @(posedge clk_74a) begin
     if (reset) begin
       datatable_addr <= 0;
       datatable_data <= 0;
       datatable_wren <= 0;
+      dt_playtime    <= 0;
     end else begin
-      // Data slot index 1, not id 1
-      datatable_addr <= 1 * 2 + 1;
-      // Write sram size
+      dt_playtime    <= ~dt_playtime;
       datatable_wren <= 1;
 
-      if(raw_mode) begin
-        datatable_data <= 0;
-      end else if(RTC_inuse) begin
-        datatable_data <= save_size_bytes + 16;
+      if (dt_playtime) begin
+        datatable_addr <= PLAYTIME_INDEX * 2 + 1;
+        datatable_data <= raw_mode ? 32'd0 : 32'd16;
       end else begin
-        datatable_data <= save_size_bytes;
+        // Data slot index 1, not id 1
+        datatable_addr <= 1 * 2 + 1;
+        // Write sram size
+        if(raw_mode) begin
+          datatable_data <= 0;
+        end else if(RTC_inuse) begin
+          datatable_data <= save_size_bytes + 16;
+        end else begin
+          datatable_data <= save_size_bytes;
+        end
       end
     end
   end

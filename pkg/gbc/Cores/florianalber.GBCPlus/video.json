@@ -17,6 +17,26 @@
                 "aspect_h": 9,
                 "rotation": 0,
                 "mirror": 0
+            },
+            {
+                "width": 160,
+                "height": 144,
+                "aspect_w": 10,
+                "aspect_h": 9,
+                "dock_aspect_w": 16,
+                "dock_aspect_h": 9,
+                "rotation": 0,
+                "mirror": 0
+            },
+            {
+                "width": 200,
+                "height": 180,
+                "aspect_w": 10,
+                "aspect_h": 9,
+                "dock_aspect_w": 16,
+                "dock_aspect_h": 9,
+                "rotation": 0,
+                "mirror": 0
             }
         ],
         "display_modes": [

@@ -24,7 +24,7 @@ env:
 jobs:
   test:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - name: Install Icarus Verilog and GHDL
@@ -35,9 +35,9 @@ jobs:
         run: tests/cart/run.sh
       - name: Memories of a cartridge on the SD card
         run: tests/mirror/run.sh
-      - name: Loading screen and indicator
+      - name: Loading screen, indicator and time text
         run: tests/overlay/run.sh
-      - name: Picture brightness and margin
+      - name: Picture brightness, scaler slot and margin
         run: tests/video/run.sh
       - name: Fast forward and slow motion pacer
         run: tests/speed/run.sh
@@ -47,6 +47,10 @@ jobs:
         run: tests/cheats/run.sh
       - name: Tilt sensor bridge
         run: tests/tilt/run.sh
+      - name: Clock and play time
+        run: tests/playtime/run.sh
+      - name: Menu, picture sizes and data slots against the core
+        run: tests/menu/run.sh
 
   build:
     runs-on: ubuntu-latest
