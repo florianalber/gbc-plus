@@ -2066,6 +2066,17 @@ always_ff @(posedge clk_sys) game_running <= ~reset;
 wire game_running_74;
 synch_3 s26 (game_running, game_running_74, clk_74a);
 
+// core_bridge_cmd keeps rtc_valid high once the Pocket has told the time; the clock takes one
+// clock of it (time_told.sv).
+wire rtc_told;
+time_told time_told
+(
+  .clk               ( clk_74a           ),
+  .rtc_valid         ( rtc_valid         ),
+  .rtc_epoch_seconds ( rtc_epoch_seconds ),
+  .told              ( rtc_told          )
+);
+
 // The text changes once a minute at most and the overlay takes it once per frame, so it
 // crosses to the video clock without a synchronizer.
 wire [2:0]  time_len;
@@ -2076,7 +2087,7 @@ play_clock #(
 (
   .clk            ( clk_74a                            ),
   .mode           ( time_mode_set                      ),
-  .rtc_valid      ( rtc_valid                          ),
+  .rtc_valid      ( rtc_told                           ),
   .rtc_time_bcd   ( rtc_time_bcd[23:0]                 ),
   .running        ( game_running_74 & ~osnotify_inmenu ),
   .bridge_wr      ( bridge_wr                          ),
