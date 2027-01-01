@@ -4,7 +4,7 @@ GBC Plus (`florianalber.GBCPlus`) and GB Plus (`florianalber.GBPlus`) are built 
 
 ## Unreleased
 
-Not yet tested on a Pocket: Fill Screen, Show Time, the cores with fewer RAM blocks and less logic, macros, the link hold.
+Not yet tested on a Pocket: the link hold, which takes a second console and a link cable.
 
 ### Both cores
 - **Show Time** (Off, Clock, This Session, Total Play Time): small digits in the top left corner of the picture, as in GBA Plus. Clock is the time of day, This Session the time since the core was started, Total Play Time the sum of all sessions of a game. The total is kept in a 16-byte file next to the save, `/Saves/<gbc|gb>/common/<game>.time`, for games from a ROM file; with Play Cartridge it starts at zero with every start. The idea of the three displays comes from BitBird GBA by kewalker.
