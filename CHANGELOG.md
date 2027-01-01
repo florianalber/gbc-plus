@@ -4,8 +4,13 @@ GBC Plus (`florianalber.GBCPlus`) and GB Plus (`florianalber.GBPlus`) are built 
 
 ## Unreleased
 
+Not yet tested on a Pocket: Fill Screen, Show Time, the cores with fewer RAM blocks.
+
 ### Both cores
-- No change in what the cores do: they take fewer of the FPGA's 308 RAM blocks, which leaves room for features. The picture buffer takes 36 blocks instead of 60. Memories keep their format.
+- **Show Time** (Off, Clock, This Session, Total Play Time): small digits in the top left corner of the picture, as in GBA Plus. Clock is the time of day, This Session the time since the core was started, Total Play Time the sum of all sessions of a game. The total is kept in a 16-byte file next to the save, `/Saves/<gbc|gb>/common/<game>.time`, for games from a ROM file; with Play Cartridge it starts at zero with every start. The idea of the three displays comes from BitBird GBA by kewalker.
+- **Fill Screen** (Off, On): stretches the picture over the whole TV (16:9) while the Pocket sits in the Dock, as in GBA Plus. On the Pocket itself the picture fills the screen already; only a Super Game Boy border gets a little taller.
+- The core's info text on the Pocket now explains every setting in one line, and the README lists what each setting does.
+- The cores take fewer of the FPGA's 308 RAM blocks, which leaves room for features; what they do is unchanged. The picture buffer takes 36 blocks instead of 60. Memories keep their format.
 
 ### GBC Plus
 - 246 RAM blocks instead of 283: the memory of the Super Game Boy border, which only GB Plus offers, is no longer built into it.

@@ -3,7 +3,7 @@ Game Boy Color and Game Boy cores for the Analogue Pocket (openFPGA), a fork of 
 
 # Commands
 - Test tools: `sudo apt-get install -y ghdl iverilog python3-pil`
-- Tests: `for t in rewind cart mirror overlay video speed link cheats tilt ram; do tests/$t/run.sh || break; done` (`rewind`, `cart` and `video` take several minutes; they can run in parallel)
+- Tests: `for t in rewind cart mirror overlay video speed link cheats tilt playtime menu ram; do tests/$t/run.sh || break; done` (`rewind`, `cart`, `video` and `overlay` take several minutes; they can run in parallel)
 - Build: push the branch. The `Build` workflow compiles both cores with Quartus and uploads `package-gbc` and `package-gb`. It starts only for changes under `src`, `pkg`, `scripts`, `tests` or in `build.yml`
 
 # Working rules
@@ -18,7 +18,8 @@ Game Boy Color and Game Boy cores for the Analogue Pocket (openFPGA), a fork of 
 - Buttons and the names of shared menu entries match GBA Plus (Y fast forward, X rewind). Features may differ.
 - Do not propose infrared, the Game Boy Printer, "Enable GBA" or frame blending; the owner dropped them.
 - List options in `interact.json` should use the values 0, 1, 2 in menu order, so that `defaultval` means the same as a value and as a position.
-- New settings get an address of their own in `interact.json` and `src/core/core_top.sv`. 0xF0000000 to 0xF7000000 and 0xF9000000 to 0xFB000000 are taken, 0xF8000000 is the command bridge.
+- New settings get an address of their own in `interact.json` and `src/core/core_top.sv`. 0xF0000000 to 0xF7000000 and 0xF9000000 to 0xFD000000 are taken, 0xF8000000 is the command bridge.
+- The menus are nearly full: the Pocket shows 16 entries, and 20 together with the data slots a user can load. GBC Plus has 15 and 18, GB Plus 15 and 20. `tests/menu` checks this, and that menu, `video.json`, `data.json`, `info.txt` and `core_top.sv` agree. A new setting needs a line in both `info.txt` files.
 
 # Pitfalls
 - The fitter seed of each core is in the matrix of `.github/workflows/build.yml` and overrides `src/ap_core.qsf`. If one core misses timing, change only that core's seed after trying several on a `build/` branch.

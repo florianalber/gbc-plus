@@ -98,6 +98,16 @@
         "extensions": ["cht"],
         "size_maximum": "0x100000",
         "address": "0x70000000"
+      },
+      {
+        "name": "Play Time",
+        "id": 23,
+        "required": false,
+        "parameters": "0x84",
+        "nonvolatile": true,
+        "extensions": ["time"],
+        "address": "0x80000000",
+        "size_maximum": "0x10"
       }
     ]
   }

@@ -65,7 +65,17 @@ def main() -> int:
     print(f"{'memory':52} {'bits':>9} {'blocks':>6}")
     for blocks, name, bits in found:
         print(f"{name:52.52} {bits:>9} {blocks:>6}")
-    print(f"{'total':52} {'':>9} {sum(entry[0] for entry in found):>6}")
+    print(f"{'sum of the rows':52} {'':>9} {sum(entry[0] for entry in found):>6}")
+    # The fit's own total ("Total RAM Blocks") can be lower than the sum: it counts places in the
+    # chip, and the column "Location" shows when two memories were put into one block.
+    if "Location" in header:
+        location = header.index("Location")
+        places = set()
+        for row in rows:
+            if len(row) > location:
+                places.update(re.findall(r"M10K_X\d+_Y\d+_N\d+", row[location]))
+        if places:
+            print(f"{'blocks in the chip':52} {'':>9} {len(places):>6}")
     return 0
 
 
