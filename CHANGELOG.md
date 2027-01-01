@@ -10,7 +10,7 @@ GBC Plus (`florianalber.GBCPlus`) and GB Plus (`florianalber.GBPlus`) are built 
 
 ### GBC Plus
 - Tilt for Kirby Tilt 'n' Tumble from the sensor of an EverDrive GBA PRO in the cartridge slot, with the setting "Tilt Sensitivity %": 0 is off and the default, 100 is like the original cartridge. Switch it on only with an EverDrive GBA PRO in the slot. With a docked controller the stick and the D-pad tilt as before. Needs `pocketsensor.gba` on the EverDrive's microSD card. From GrouchoGlasses42 ([PocketSensor](https://github.com/GrouchoGlasses42/PocketSensor)).
-- Tilt with the D-pad or the stick: a tilt to the left or up lost its sign and counted as a strong tilt to the right or down.
+- Fixed tilt to the left and up with the D-pad or the stick: it lost its sign and counted as a strong tilt to the right or down.
 
 ## v1.4.0
 
