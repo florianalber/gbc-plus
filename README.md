@@ -128,7 +128,7 @@ the game's title and the percentage; "SAVE > SD" while the save goes to the SD c
 * Memories of a cartridge kept over a restart ("Load Last Memory")
 * Cheats (Game Genie, GameShark), also with Cheat Manager, autofire
 * Link cable, with the fast mode of the Game Boy Color (GBC)
-* Tilt for MBC7 games, Super Game Boy extra buttons (GB)
+* Tilt for MBC7 games, also from the sensor of an EverDrive GBA PRO in the slot (GBC), Super Game Boy extra buttons (GB)
 
 ### Not supported
 * Infrared, Game Boy Printer

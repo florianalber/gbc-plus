@@ -2,7 +2,7 @@
 
 GBC Plus (`florianalber.GBCPlus`) and GB Plus (`florianalber.GBPlus`) are built from one source.
 
-## Unreleased
+## v1.5.0
 
 ### Both cores
 - Cartridge save backup: besides the eight recent copies (`..._0.sav` to `..._7.sav`, used up after about six days of play) there are now eight long lived ones (`..._L0.sav` to `..._L7.sav`), one per 24 days. If the battery of a cartridge dies, the save from before stays on the SD card for about half a year.
