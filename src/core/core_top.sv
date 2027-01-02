@@ -734,6 +734,7 @@ save_handler #(
   logic [31:0] mm_baddr, cb_baddr, mm_len, cb_len;
   logic [63:0] apf_ss_dout;
   logic rewinding;
+  logic [2:0] rewind_level;   // snapshots left, for the rewind icon
   wire  link_partner;   // the link port has exchanged a byte with another console (link.v)
   wire  link_hold;      // and for a second after: no rewind, no fast forward (link_hold.sv)
 
@@ -802,6 +803,7 @@ save_handler #(
     .vsync      ( lcd_vsync                         ),
 
     .rewinding  ( rewinding                         ),
+    .level      ( rewind_level                      ),
 
     .gb_save    ( ss_save                           ),
     .gb_load    ( ss_load                           ),
@@ -2088,11 +2090,25 @@ wire de = ~(h_blank || v_blank);
 
 // Pictures the core draws itself (screen_overlay.sv): the loading screen while a physical
 // cartridge is copied and its save written to the SD card, and the Fast Forward / rewind icon.
+// The icon also answers where the picture used to say nothing: a macro that plays (5), and a
+// lock (6) while Fast Forward or rewind is asked for but rests, because a link partner is there
+// or the cartridge is being written.
+wire ff_button = cont1_key_s[7] & ~sgb_extra; // Y, as in GBA Plus
+wire ind_blocked = (ff_button & link_hold) |
+                   (rewind_button & rewind_en & ~cart_direct & (link_hold | cart_save_busy));
 logic [2:0] ind_state;
 always_ff @(posedge clk_sys)
-  ind_state <= rewinding    ? 3'd4 :
-               ~fast_forward ? 3'd0 :
-               ff_speed_set_s == 2'd0 ? 3'd3 : ff_speed_set_s == 2'd2 ? 3'd2 : 3'd1;
+  ind_state <= rewinding     ? 3'd4 :
+               fast_forward  ? (ff_speed_set_s == 2'd0 ? 3'd3 : ff_speed_set_s == 2'd2 ? 3'd2 : 3'd1) :
+               ind_blocked   ? 3'd6 :
+               macro_active  ? 3'd5 : 3'd0;
+
+// Signature (screen_overlay.sv): when a game from a file starts, after the boot ROM's run. A
+// cartridge has shown the core's name on its loading screen.
+reg  sign_go = 1'b0;
+always_ff @(posedge clk_sys) sign_go <= ~reset & ~boot_fast & ~cart_physical_mode;
+wire sign_go_v;
+synch_3 s28 (sign_go, sign_go_v, clk_vid);
 
 wire boot_v;
 synch_3 s18 (boot_fast, boot_v, clk_vid);
@@ -2147,7 +2163,7 @@ play_clock #(
   .disp_txt       ( time_txt                           )
 );
 
-wire        ovl_px, ovl_dim;
+wire        ovl_px, ovl_dim, ovl_dim2, ovl_load;
 wire [23:0] ovl_rgb;
 screen_overlay #(
   .TITLE_N  ( 11 ),
@@ -2155,7 +2171,8 @@ screen_overlay #(
   .CRED_N   ( 25 ),
   .CREDIT   ( `isgbc ? "GBC-PLUS BY FLORIAN ALBER" : "GB-PLUS BY FLORIAN ALBER " ),
   .CRED_LEN ( `isgbc ? 25 : 24 ),
-  .CLOCK    ( 1 )
+  .CLOCK    ( 1 ),
+  .SIGN     ( `isgbc ? 0 : 2 )           // "GBC+" or "GB+"
 ) screen_overlay
 (
   .clk        ( clk_vid       ),
@@ -2166,13 +2183,19 @@ screen_overlay #(
   .save_phase ( save_phase_v  ),
   .load_err   ( 2'd0          ),
   .progress   ( dump_frac     ),
+  .mbytes     ( 6'd0          ),
   .title      ( cart_title    ),
   .state      ( ind_state     ),
+  .rew_level  ( rewind_level  ),
+  .sign_go    ( sign_go_v     ),
   .time_len   ( time_len      ),
   .time_txt   ( time_txt      ),
+  .time_blink ( time_mode_set == 2'd1 ),  // the colon of the time of day
   .ovl_px     ( ovl_px        ),
   .ovl_rgb    ( ovl_rgb       ),
-  .ovl_dim    ( ovl_dim       )
+  .ovl_dim    ( ovl_dim       ),
+  .ovl_dim2   ( ovl_dim2      ),
+  .ovl_load   ( ovl_load      )
 );
 
 always_ff @(posedge clk_vid) begin
@@ -2239,16 +2262,18 @@ always_comb begin
     // outside the picture: command 0 (set scaler slot) in bits 2:0, the slot in bits 23:13
     rgb_full = {slot_sel, 13'd0};
   end else begin
-    if (load_on_v) begin
+    if (load_on_v | ovl_load) begin     // the loading screen, and the gleam that ends it
       rgb_full = ovl_px ? ovl_rgb : 24'h0;
     end else if (boot_v) begin
       rgb_full = 24'h0;                 // boot ROM: black instead of the sped-up logo
     end else begin
       rgb_full = bw_en ? {lum, lum, lum} : video_rgb_reg;
-      if (ovl_dim)   // outline of the icon, box of the time text: 3/8 of the picture
+      if (ovl_dim)   // shadow of the icon, box of the time text, bands while rewinding: 3/8 of the picture
         rgb_full = {2'b0, rgb_full[23:18], 2'b0, rgb_full[15:10], 2'b0, rgb_full[7:2]}
                  + {3'b0, rgb_full[23:19], 3'b0, rgb_full[15:11], 3'b0, rgb_full[7:3]};
-      if (ovl_px)    // the icon itself, the time text
+      else if (ovl_dim2)  // every other line while rewinding: 3/4
+        rgb_full = rgb_full - {2'b0, rgb_full[23:18], 2'b0, rgb_full[15:10], 2'b0, rgb_full[7:2]};
+      if (ovl_px)    // the icon itself, the time text, the signature
         rgb_full = ovl_rgb;
     end
   end
@@ -2295,8 +2320,6 @@ speedcontrol speedcontrol
 
 // Hold: on while the button is down. Toggle: every press switches it. The same button and
 // modes serve the 0.5x slow motion speed, as in GBA Plus.
-wire ff_button = cont1_key_s[7] & ~sgb_extra; // Y, as in GBA Plus
-
 reg fast_forward;
 reg ff_toggle_state = 0;
 

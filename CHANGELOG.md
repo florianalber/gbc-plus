@@ -2,6 +2,19 @@
 
 GBC Plus (`florianalber.GBCPlus`) and GB Plus (`florianalber.GBPlus`) are built from one source.
 
+## Unreleased
+
+Not yet tested on a Pocket: everything in this section.
+
+### Both cores
+- **Icons that move.** The speed icon slides in from the edge and leaves its shadow for a moment when it goes. At 2x and 3x a light in the core's colour runs through the arrows, and at 0.5x the hollow arrow fills and empties slowly.
+- **Rewind you can see.** While you rewind, the picture has the lines of a tape and a darker band that climbs. The two orange arrows show how much of the 15 seconds is left: they empty from the top and blink when you have reached the end.
+- **Macro and lock.** An arrow with an M shows while a macro plays. A lock shows when Y or X does nothing, because a link partner is there or a cartridge is saving.
+- **Show Time** has a box with round corners, and the colon of Clock blinks.
+- **"GBC+"** or **"GB+"** stands in the bottom right corner for two seconds when a game starts from a ROM file.
+- **Loading screen of Play Cartridge.** The cartridge has one of six colours, chosen by the game's title, and a gleam runs over it when the copy is done.
+- One RAM block more in each core (248 in GBC Plus, 231 in GB Plus): the icons are a small picture memory now instead of logic.
+
 ## v1.6.0
 
 Not yet tested on a Pocket: the link hold, which takes a second console and a link cable.

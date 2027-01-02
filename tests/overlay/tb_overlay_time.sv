@@ -1,7 +1,8 @@
 // The time text of screen_overlay ("Show Time"), for a picture of W x H:
 //
 //  - it sits at (4,4) of the picture in the 3x5 font, white, on a box two pixels wider than
-//    the text on each side in which the picture is darkened, and nothing else is drawn;
+//    the text on each side in which the picture is darkened, without the box's four corner
+//    pixels, and nothing else is drawn;
 //  - without a text nothing is drawn at all;
 //  - the Fast Forward and the rewind icon stay as they are, the text stays white beside the
 //    orange rewind icon;
@@ -25,11 +26,13 @@ module tb_overlay_time;
 
   screen_overlay #(.TITLE_N(11), .GBA(0), .CLOCK(1)) dut (.clk(clk), .ce(1'b1), .de(de), .vs(vs),
     .load_on(load_on), .save_phase(1'b0), .load_err(2'd0), .progress(8'd128), .title("PM_CRYSTAL\0"),
-    .state(state), .time_len(tlen), .time_txt(ttxt), .ovl_px(px), .ovl_rgb(rgb), .ovl_dim(dim));
+    .mbytes(6'd0), .state(state), .rew_level(3'd7), .sign_go(1'b0), .time_len(tlen), .time_txt(ttxt),
+    .time_blink(1'b0), .ovl_px(px), .ovl_rgb(rgb), .ovl_dim(dim), .ovl_dim2(), .ovl_load());
   // the same without the time text: what the cores drew before
   screen_overlay #(.TITLE_N(11), .GBA(0)) plain (.clk(clk), .ce(1'b1), .de(de), .vs(vs),
     .load_on(load_on), .save_phase(1'b0), .load_err(2'd0), .progress(8'd128), .title("PM_CRYSTAL\0"),
-    .state(state), .time_len(tlen), .time_txt(ttxt), .ovl_px(px0), .ovl_rgb(rgb0), .ovl_dim(dim0));
+    .mbytes(6'd0), .state(state), .rew_level(3'd7), .sign_go(1'b0), .time_len(tlen), .time_txt(ttxt),
+    .time_blink(1'b0), .ovl_px(px0), .ovl_rgb(rgb0), .ovl_dim(dim0), .ovl_dim2(), .ovl_load());
 
   // ---- the font, for the expected picture ----
   reg  [5:0] fch = 0;
@@ -68,7 +71,8 @@ module tb_overlay_time;
     integer ci, col, code;
     begin
       expected = base;
-      if (len != 0 && ex >= 2 && ex < 5 + 4*len && ey >= 2 && ey < 11) begin
+      if (len != 0 && ex >= 2 && ex < 5 + 4*len && ey >= 2 && ey < 11 &&
+          !((ex == 2 || ex == 4 + 4*len) && (ey == 2 || ey == 10))) begin
         expected[24] = 1'b1;
         if (ex >= 4 && ey >= 4 && ey < 9) begin
           ci  = (ex - 4) / 4;
@@ -163,7 +167,8 @@ module tb_overlay_time;
       errors = errors + 1;
       $display("FAIL: loading screen: %0d pixels changed by the time text, %0d of %0d drawn", same, n, W*H);
     end else $display("ok:   the loading screen shows no time text");
-    load_on = 0; shoot; compare("23:59 after the loading screen", 5);
+    // the loading screen stays for the gleam that ends it
+    load_on = 0; repeat (28) frame; shoot; compare("23:59 after the loading screen", 5);
 
     if (errors == 0) $display("PASS"); else $display("FAILED (%0d)", errors);
     $finish;
