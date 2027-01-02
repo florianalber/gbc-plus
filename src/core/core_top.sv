@@ -1324,30 +1324,57 @@ always_ff @(posedge clk_sys) begin
   mbc7_accel_y <= edb_tilt_use ? edb_accel_y : 16'h81D0 - {{8{tilt_y[7]}}, tilt_y};
 end
 
-assign cart_tran_bank3     = edb_own     ? (edb_ad_oe ? edb_ad_out[7:0] : 8'hzz)
-                           : bm_busy     ? bm_a[7:0]
-                           : cart_access ? cart_addr[7:0] : {6'hzz, rumble_cart_rumble, 1'bz};
-assign cart_tran_bank3_dir = edb_own ? edb_ad_oe : 1'b1;
+// The pins of the slot. A game from the SD card leaves a cartridge in reset and the bus at rest.
+wire rumble_active;
+cart_slot cart_slot
+(
+  .physical     ( cart_physical_mode  ),
+  .edb_own      ( edb_own             ),
 
-assign cart_tran_bank2     = edb_own             ? (edb_ad_oe ? edb_ad_out[15:8] : 8'hzz)
-                           : !cart_physical_mode ? 8'hzz
-                           : bm_busy             ? bm_a[15:8] : {cart_a15, cart_addr[14:8]};
-assign cart_tran_bank2_dir = edb_own ? edb_ad_oe : cart_physical_mode;
+  .edb_ad_out   ( edb_ad_out          ),
+  .edb_ad_oe    ( edb_ad_oe           ),
+  .edb_ahi_out  ( edb_ahi_out         ),
+  .edb_ahi_oe   ( edb_ahi_oe          ),
+  .edb_cs_n     ( edb_cs_n            ),
+  .edb_rd_n     ( edb_rd_n            ),
+  .edb_wr_n     ( edb_wr_n            ),
+  .edb_cs2_n    ( edb_cs2_n           ),
 
-wire cart_data_drive       = bm_busy ? bm_dout_en : cart_write_access;
-assign cart_tran_bank1     = edb_own ? (edb_ahi_oe ? edb_ahi_out : 8'hzz)
-                           : !cart_data_drive ? 8'hzz : bm_busy ? bm_dout : cart_di;
-assign cart_tran_bank1_dir = edb_own ? edb_ahi_oe : cart_data_drive;
+  .bm_busy      ( bm_busy             ),
+  .bm_a         ( bm_a                ),
+  .bm_phi       ( bm_phi              ),
+  .bm_wr_n      ( bm_wr_n             ),
+  .bm_rd_n      ( bm_rd_n             ),
+  .bm_cs_n      ( bm_cs_n             ),
+  .bm_dout      ( bm_dout             ),
+  .bm_dout_en   ( bm_dout_en          ),
 
-// {PHI, /WR, /RD, /CS}
-assign cart_tran_bank0     = edb_own             ? {1'b0, edb_wr_n, edb_rd_n, edb_cs_n}
-                           : !cart_physical_mode ? {1'bz, rumble_cart_wr, 2'hz}
-                           : bm_busy             ? {bm_phi, bm_wr_n, bm_rd_n, bm_cs_n}
-                           : {cart_phi_pin,
-                              cart_access ? ~(cart_wr & cart_stb) : rumble_cart_wr,
-                              cart_access ? ~(~cart_wr & cart_stb) : 1'b1,
-                              cart_access ? nCS : 1'b1};
-assign cart_tran_bank0_dir = 1'b1;
+  .cart_access  ( cart_access         ),
+  .cart_wr      ( cart_wr             ),
+  .cart_stb     ( cart_stb            ),
+  .cart_phi     ( cart_phi_pin        ),
+  .cart_cs_n    ( nCS                 ),
+  .cart_a       ( {cart_a15, cart_addr} ),
+  .cart_dout    ( cart_di             ),
+
+  .rumble_active ( rumble_active      ),
+  .rumble_wr_n   ( rumble_cart_wr     ),
+  .rumble_bit    ( rumble_cart_rumble ),
+
+  .cart_tran_bank3         ( cart_tran_bank3         ),
+  .cart_tran_bank3_dir     ( cart_tran_bank3_dir     ),
+  .cart_tran_bank2         ( cart_tran_bank2         ),
+  .cart_tran_bank2_dir     ( cart_tran_bank2_dir     ),
+  .cart_tran_bank1         ( cart_tran_bank1         ),
+  .cart_tran_bank1_dir     ( cart_tran_bank1_dir     ),
+  .cart_tran_bank0         ( cart_tran_bank0         ),
+  .cart_tran_bank0_dir     ( cart_tran_bank0_dir     ),
+  .cart_tran_pin30         ( cart_tran_pin30         ),
+  .cart_tran_pin30_dir     ( cart_tran_pin30_dir     ),
+  .cart_pin30_pwroff_reset ( cart_pin30_pwroff_reset ),
+  .cart_tran_pin31         ( cart_tran_pin31         ),
+  .cart_tran_pin31_dir     ( cart_tran_pin31_dir     )
+);
 
 cart_bus cart_bus
 (
@@ -1602,22 +1629,17 @@ end
 wire cart_save_busy = (cart_save_cnt != 0);
 wire cart_save_hold = cart_physical_mode & cart_save_busy & ~cart_hold_cnt[26];
 
-// GBA /CS2 (SRAM space, tilt registers) while the bridge owns the slot
-assign cart_tran_pin30       = edb_own ? edb_cs2_n : 1'b0;
-assign cart_tran_pin30_dir   = edb_own;
-assign cart_pin30_pwroff_reset = 1'b1;
-
-assign cart_tran_pin31       = 1'bz;
-assign cart_tran_pin31_dir   = 1'b0;
-
+// Rumble commands for a rumble cartridge in the slot, for a game from the SD card. With Play
+// Cartridge the slot holds the game, whose own mapper switches its motor.
 rumbler rumbler_module
 (
   .clk          ( clk_sys             ),
   .reset        ( reset               ),
-  .rumble_en    ( rumble_en           ),
+  .rumble_en    ( rumble_en & ~cart_physical_mode ),
   .rumbling     ( rumbling            ),
   .cart_wr      ( rumble_cart_wr      ),
-  .cart_rumble  ( rumble_cart_rumble  )
+  .cart_rumble  ( rumble_cart_rumble  ),
+  .active       ( rumble_active       )
 );
 
 reg ce_32k; // 32768Hz clock for RTC

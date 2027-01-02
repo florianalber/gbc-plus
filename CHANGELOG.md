@@ -14,6 +14,9 @@ Not yet tested on a Pocket: everything in this section.
 - **"GBC+"** or **"GB+"** stands in the bottom right corner for two seconds when a game starts from a ROM file.
 - **Loading screen of Play Cartridge.** The cartridge has one of six colours, chosen by the game's title, and a gleam runs over it when the copy is done.
 - One RAM block more in each core (248 in GBC Plus, 231 in GB Plus): the icons are a small picture memory now instead of logic.
+- **A cartridge left in the slot while a game runs from the SD card** is now held in reset, and the slot's pins rest as in a core that does not use the slot. Since the slot got its power back for ROMs from the SD card (v1.0.0), the cartridge was out of reset there, and a game with rumble pulled its write line low while most of the address and the data were not driven. In simulation that changed mapper registers and, with noise on the lines nobody drove, bytes of a save; what those lines carry on a Pocket is not known. The rest state and the reset are from Jello's pull request 102 for openfpga-GBC.
+- **Rumble commands** for a rumble cartridge now carry a whole address, one that a Game Boy cartridge takes neither as a mapper register nor as its save, and the bit stands 9 clocks before the write pulse in every command instead of 1.
+- **Play Cartridge with a game that rumbles:** the core no longer adds write pulses of its own between the game's accesses. They reached the cartridge as writes to its mapper registers without data. The game still switches the motor of its cartridge itself.
 
 ## v1.6.0
 

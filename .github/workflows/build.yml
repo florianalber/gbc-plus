@@ -33,6 +33,8 @@ jobs:
         run: tests/rewind/run.sh
       - name: Cartridge bus master
         run: tests/cart/run.sh
+      - name: Cartridge slot pins
+        run: tests/slot/run.sh
       - name: Memories of a cartridge on the SD card
         run: tests/mirror/run.sh
       - name: Loading screen, indicator and time text
