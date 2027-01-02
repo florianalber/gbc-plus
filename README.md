@@ -151,6 +151,12 @@ send then). Like every Memory on a cartridge, it does not change the cartridge's
 The cartridge slot has power also when a ROM runs from the SD card, as before budude2's 1.4.0: a rumble
 cartridge works, and so does a link cable that needs 5 V (Game Boy Color cable).
 
+A Game Boy cartridge left in the slot is held in reset while a game runs from the SD card, and the
+core leaves the slot's pins at rest. Only a game with rumble talks to the slot then, for a rumble
+cartridge, and in a way a Game Boy cartridge does not take as a write to its mapper or its save
+(after Jello's pull request 102 for openfpga-GBC). With Play Cartridge the core sends no rumble
+commands of its own: a cartridge with a motor is driven by its game.
+
 ### Link cable
 While the game exchanges data with another console, and for about a second after, fast forward,
 slow motion and rewind are off, as in GBA Plus. Rewind stops the core for a few milliseconds four
