@@ -161,9 +161,14 @@ A game played alone never notices.
 Always on, without a setting: Rewind, rumble, the copy of a cartridge's save to the SD card, and a quick start: the boot ROM runs silently at full speed behind a black screen, so the game appears after about half a second instead of after the logo. It still sets the colours for Game Boy games on the GBC.
 
 While Fast Forward, slow motion or rewind is on, a small icon shows in the top right corner:
-two arrows for 2x, three for 3x, a hollow one for 0.5x, orange arrows back for rewind.
+two arrows for 2x and three for 3x with a running light, a hollow one for 0.5x, orange arrows back
+for rewind. The rewind arrows empty as the 15 seconds run out, and the picture gets the lines of a
+tape. An arrow with an M shows while a macro plays, a lock when Y or X is held off by a link
+partner or a saving cartridge. A game from a ROM file starts with "GBC+" or "GB+" in the bottom
+right corner for two seconds.
 With Play Cartridge, a loading screen shows a pixel cartridge that fills up as the ROM is copied,
-the game's title and the percentage; "SAVE > SD" while the save goes to the SD card.
+the game's title and the percentage; "SAVE > SD" while the save goes to the SD card. The cartridge
+has one of six colours, chosen by the title.
 
 ## Features
 

@@ -46,6 +46,7 @@ module rewind_ctrl #(
     input  wire        vsync,
 
     output reg         rewinding,   // a step back is being loaded or the button is held
+    output reg  [2:0]  level = 0,   // for the indicator: snapshots left to step back to, 0 (none) .. 7 (all 62)
 
     // gb_savestates
     output reg         gb_save,
@@ -102,6 +103,12 @@ module rewind_ctrl #(
   function [SLOTS_LOG2-1:0] prev(input [SLOTS_LOG2-1:0] s);
     prev = (s == 0) ? LAST : s - 1'd1;
   endfunction
+
+  // The newest snapshot is the picture that stands, so one alone leaves nothing to go back to.
+  always @(posedge clk)
+    level <= count >= 7'd55 ? 3'd7 : count >= 7'd46 ? 3'd6 : count >= 7'd38 ? 3'd5 :
+             count >= 7'd29 ? 3'd4 : count >= 7'd20 ? 3'd3 : count >= 7'd11 ? 3'd2 :
+             count >= 7'd2  ? 3'd1 : 3'd0;
 
   localparam [2:0] IDLE = 0, WAIT_BUSY = 1, RUN = 2, WORD = 3, WORD_GAP = 4, WORD_WAIT = 5;
   reg [2:0] state = IDLE;
